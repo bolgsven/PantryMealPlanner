@@ -1,0 +1,425 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1" />
+  <meta name="theme-color" content="#173d35" />
+  <title>Pantry Meal Planner</title>
+  <link rel="stylesheet" href="styles.css" />
+</head>
+<body>
+  <header class="app-header">
+    <div>
+      <p class="eyebrow">SMART KITCHEN PLANNER <span class="version-badge">v1.0</span></p>
+      <h1>Pantry Meal Planner</h1>
+      <p class="subtle">Use what you already have, including pantry staples, hit your nutrition targets, and waste less food.</p>
+    </div>
+    <button id="resetDemoBtn" class="btn btn-ghost" type="button">Reset demo data</button>
+  </header>
+
+  <main class="shell">
+    <section class="summary-grid" aria-label="Daily nutrition summary">
+      <article class="summary-card">
+        <span>Calories remaining</span>
+        <strong id="caloriesRemaining">1,750</strong>
+        <small><span id="caloriesEaten">0</span> / <span id="calorieTarget">1,750</span> kcal</small>
+      </article>
+      <article class="summary-card">
+        <span>Protein remaining</span>
+        <strong id="proteinRemaining">140 g</strong>
+        <small><span id="proteinEaten">0</span> / <span id="proteinTarget">140</span> g</small>
+      </article>
+      <article class="summary-card">
+        <span>Inventory</span>
+        <strong id="inventoryCount">0</strong>
+        <small><span id="stapleCount">0</span> pantry staples · <span id="useSoonCount">0</span> items to use soon</small>
+      </article>
+    </section>
+
+    <nav class="tabs" aria-label="App sections">
+      <button class="tab active" data-tab="suggestions" type="button">Meal ideas</button>
+      <button class="tab" data-tab="today" type="button">Today</button>
+      <button class="tab" data-tab="inventory" type="button">My kitchen</button>
+      <button class="tab" data-tab="shopping" type="button">Shopping</button>
+      <button class="tab" data-tab="settings" type="button">Targets & settings</button>
+    </nav>
+
+    <section id="suggestions" class="tab-panel active">
+      <article class="smart-planner-card" aria-labelledby="smartPlannerTitle">
+        <div class="smart-planner-copy">
+          <p class="eyebrow">SMART MEAL PLANNER</p>
+          <h2 id="smartPlannerTitle">What should I eat next?</h2>
+          <p>Uses what is actually in your kitchen, your nutrition targets, food freshness, available time and cooking preferences to suggest practical meals.</p>
+        </div>
+        <div class="smart-planner-controls">
+          <label>Meal
+            <select id="smartMealType">
+              <option value="auto">Automatic (based on time)</option>
+              <option value="all">Any meal</option>
+              <option value="breakfast">Breakfast</option>
+              <option value="lunch">Lunch</option>
+              <option value="dinner">Dinner</option>
+              <option value="snack">Snack</option>
+            </select>
+          </label>
+          <label>Time available
+            <select id="smartTimeLimit">
+              <option value="10">10 min</option>
+              <option value="20" selected>20 min</option>
+              <option value="30">30 min</option>
+              <option value="0">Any time</option>
+            </select>
+          </label>
+          <label>Appetite
+            <select id="smartAppetite">
+              <option value="light">Light</option>
+              <option value="normal" selected>Normal</option>
+              <option value="hungry">Hungry</option>
+            </select>
+          </label>
+          <label>Priority
+            <select id="smartPriority">
+              <option value="balanced" selected>Balanced</option>
+              <option value="protein">Protein</option>
+              <option value="use-soon">Use food soon</option>
+              <option value="quick">Quickest</option>
+            </select>
+          </label>
+        </div>
+        <div class="smart-planner-footer">
+          <label class="check-line compact"><input id="smartOnlyAvailable" type="checkbox" checked /> Only recommend meals I can make now</label>
+          <button id="smartRecommendBtn" class="btn btn-primary" type="button">Recommend for me</button>
+        </div>
+        <div id="smartRecommendation" class="smart-recommendation" aria-live="polite"></div>
+      </article>
+
+      <div class="section-heading">
+        <div>
+          <h2>What can I make?</h2>
+          <p>Best matches appear first. Meals that use food expiring soon get a boost.</p>
+        </div>
+        <div class="filters">
+          <select id="mealTypeFilter" aria-label="Meal type">
+            <option value="all">Any meal</option>
+            <option value="breakfast">Breakfast</option>
+            <option value="lunch">Lunch</option>
+            <option value="dinner">Dinner</option>
+            <option value="snack">Snack</option>
+          </select>
+          <select id="availabilityFilter" aria-label="Ingredient availability">
+            <option value="all">Show all</option>
+            <option value="complete">Only meals I can make now</option>
+          </select>
+        </div>
+      </div>
+      <div id="mealCards" class="meal-grid"></div>
+    </section>
+
+
+    <section id="today" class="tab-panel">
+      <div class="section-heading">
+        <div>
+          <h2>Today</h2>
+          <p>See what you have logged today. Edit a serving, undo a meal, or remove a mistaken entry.</p>
+        </div>
+        <div class="button-stack today-toolbar-actions">
+          <label class="check-line compact"><input id="showUndoneMeals" type="checkbox" /> Show undone</label>
+          <button id="undoLastMealBtn" class="btn btn-secondary" type="button">Undo last meal</button>
+        </div>
+      </div>
+      <div id="todayMealList" class="today-list"></div>
+    </section>
+
+    <section id="inventory" class="tab-panel">
+      <div class="section-heading">
+        <div>
+          <h2>My kitchen</h2>
+          <p>Add, update or delete ingredients as you use them. Meals can deduct food automatically, and purchases can add stock in one step.</p>
+        </div>
+        <div class="button-stack">
+          <button id="addPurchaseBtn" class="btn btn-secondary" type="button">+ Add purchase</button>
+          <button id="addIngredientBtn" class="btn btn-primary" type="button">+ Add ingredient</button>
+        </div>
+      </div>
+
+      <div class="inventory-toolbar">
+        <input id="inventorySearch" type="search" placeholder="Search ingredients" aria-label="Search ingredients" />
+        <select id="locationFilter" aria-label="Storage location filter">
+          <option value="all">All locations</option>
+          <option value="fridge">Fridge</option>
+          <option value="freezer">Freezer</option>
+          <option value="cupboard">Cupboard</option>
+          <option value="counter">Counter / room temperature</option>
+          <option value="other">Other</option>
+        </select>
+        <select id="inventoryTypeFilter" aria-label="Ingredient type filter">
+          <option value="all">All ingredients</option>
+          <option value="food">Food & drinks</option>
+          <option value="staples">Pantry staples</option>
+        </select>
+      </div>
+
+      <div class="table-wrap">
+        <table class="data-table">
+          <thead>
+            <tr>
+              <th>Ingredient</th>
+              <th>Amount</th>
+              <th>Where</th>
+              <th>Use by</th>
+              <th>Status</th>
+              <th></th>
+            </tr>
+          </thead>
+          <tbody id="inventoryTableBody"></tbody>
+        </table>
+      </div>
+    </section>
+
+    <section id="shopping" class="tab-panel">
+      <div class="section-heading">
+        <div>
+          <h2>Shopping list</h2>
+          <p>Add missing ingredients from meal ideas. When you buy an item, move it straight into your kitchen.</p>
+        </div>
+        <button id="clearShoppingBtn" class="btn btn-ghost" type="button">Clear list</button>
+      </div>
+      <div id="shoppingList" class="shopping-list"></div>
+    </section>
+
+    <section id="settings" class="tab-panel">
+      <div class="settings-grid">
+        <article class="settings-card">
+          <h2>Daily targets</h2>
+          <label>Calories
+            <input id="settingsCalories" type="number" min="800" max="5000" step="10" />
+          </label>
+          <label>Protein (g)
+            <input id="settingsProtein" type="number" min="20" max="400" step="1" />
+          </label>
+          <button id="saveTargetsBtn" class="btn btn-primary" type="button">Save targets</button>
+        </article>
+
+        <article class="settings-card">
+          <h2>Cooking preferences</h2>
+          <label class="check-line"><input id="prefAirFryer" type="checkbox" /> Prefer air fryer</label>
+          <label class="check-line"><input id="prefMicrowave" type="checkbox" /> Prefer microwave</label>
+          <label>Microwave power
+            <select id="microwaveWatts">
+              <option value="700">700 W</option>
+              <option value="800">800 W</option>
+              <option value="900">900 W</option>
+              <option value="1000">1000 W</option>
+            </select>
+          </label>
+          <p class="hint">Recipe microwave timings adjust to this setting. If your food pack gives different instructions, follow the pack.</p>
+          <label class="check-line"><input id="prefHobException" type="checkbox" /> Hob only when needed</label>
+          <label class="check-line"><input id="prefOvenException" type="checkbox" /> Oven only when needed</label>
+        </article>
+
+        <article class="settings-card">
+          <h2>Automation</h2>
+          <label class="check-line"><input id="autoDeduct" type="checkbox" /> Deduct ingredients when I press “Cook this”</label>
+          <label class="check-line"><input id="autoLowStock" type="checkbox" /> Add low-stock ingredients to shopping automatically</label>
+          <p class="hint">You can still edit or undo amounts manually at any time.</p>
+        </article>
+
+        <article class="settings-card">
+          <h2>Backup</h2>
+          <div class="button-stack">
+            <button id="exportBtn" class="btn btn-secondary" type="button">Export my data</button>
+            <label class="btn btn-secondary file-btn">Import my data<input id="importInput" type="file" accept="application/json" /></label>
+          </div>
+          <p class="hint">This MVP stores everything only in your browser using local storage.</p>
+        </article>
+      </div>
+    </section>
+  </main>
+
+  <dialog id="ingredientDialog">
+    <form id="ingredientForm" method="dialog" class="dialog-card">
+      <div class="dialog-head">
+        <h2 id="ingredientDialogTitle">Add ingredient</h2>
+        <button class="icon-btn" value="cancel" aria-label="Close" type="submit">×</button>
+      </div>
+      <input id="ingredientId" type="hidden" />
+      <label>Name
+        <input id="ingredientName" type="text" required placeholder="e.g. Cottage cheese" />
+      </label>
+      <div class="two-col">
+        <label>Amount
+          <input id="ingredientQty" type="number" min="0" step="0.1" required />
+        </label>
+        <label>Unit
+          <select id="ingredientUnit">
+            <option value="g">g</option>
+            <option value="ml">ml</option>
+            <option value="count">count</option>
+            <option value="slice">slice</option>
+            <option value="pack">pack</option>
+            <option value="stock">in stock / out</option>
+          </select>
+        </label>
+      </div>
+      <div class="two-col">
+        <label>Storage
+          <select id="ingredientLocation">
+            <option value="fridge">Fridge</option>
+            <option value="freezer">Freezer</option>
+            <option value="cupboard">Cupboard</option>
+            <option value="counter">Counter / room temperature</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+        <label>Date (optional)
+          <input id="ingredientExpiry" type="date" />
+        </label>
+      </div>
+      <label>Freshness / priority
+        <select id="ingredientFreshness">
+          <option value="auto">Automatic / use date if entered</option>
+          <option value="fresh">Fresh</option>
+          <option value="soon">Use soon</option>
+          <option value="today">Very ripe / use today</option>
+        </select>
+      </label>
+      <label class="check-line"><input id="ingredientStaple" type="checkbox" /> Pantry staple — track simply as <strong>in stock / out</strong> (salt, pepper, spices, sauces, etc.)</label>
+      <p class="hint">Pantry staples are not deducted gram-by-gram when you cook. Mark them out when you run out.</p>
+      <label class="check-line"><input id="ingredientApprox" type="checkbox" /> Quantity is only an estimate</label>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+        <button id="saveIngredientBtn" class="btn btn-primary" value="default" type="submit">Save ingredient</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="purchaseDialog">
+    <form id="purchaseForm" method="dialog" class="dialog-card">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">QUICK RESTOCK</p>
+          <h2>Add a purchase</h2>
+        </div>
+        <button class="icon-btn" value="cancel" aria-label="Close" type="submit">×</button>
+      </div>
+      <p class="hint">Example: buy 2 packs of 250 g chicken and the app adds 500 g to your kitchen. Recipes will deduct from that amount when you cook.</p>
+      <label>Ingredient
+        <select id="purchaseIngredient"></select>
+      </label>
+      <label id="purchaseNewNameWrap" hidden>New ingredient name
+        <input id="purchaseNewName" type="text" placeholder="e.g. Chicken breast" />
+      </label>
+      <div class="two-col">
+        <label>Pack / item size
+          <input id="purchasePackSize" type="number" min="0" step="0.01" required value="500" />
+        </label>
+        <label>Unit
+          <select id="purchaseUnit">
+            <option value="g">g</option>
+            <option value="ml">ml</option>
+            <option value="count">count</option>
+            <option value="slice">slice</option>
+            <option value="pack">pack</option>
+          </select>
+        </label>
+      </div>
+      <div class="two-col">
+        <label>Number of packs / items
+          <input id="purchasePacks" type="number" min="1" step="1" required value="1" />
+        </label>
+        <label>Storage
+          <select id="purchaseLocation">
+            <option value="fridge">Fridge</option>
+            <option value="freezer">Freezer</option>
+            <option value="cupboard">Cupboard</option>
+            <option value="counter">Counter / room temperature</option>
+            <option value="other">Other</option>
+          </select>
+        </label>
+      </div>
+      <label>Date (optional)
+        <input id="purchaseExpiry" type="date" />
+      </label>
+      <div class="purchase-total">Total added: <strong id="purchaseTotal">500 g</strong></div>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+        <button class="btn btn-primary" value="default" type="submit">Add to kitchen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="historyEditDialog">
+    <form id="historyEditForm" method="dialog" class="dialog-card">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">EDIT LOGGED MEAL</p>
+          <h2 id="historyEditTitle">Edit meal</h2>
+        </div>
+        <button class="icon-btn" value="cancel" aria-label="Close" type="submit">×</button>
+      </div>
+      <input id="historyEditId" type="hidden" />
+      <p class="hint">Correct the quantities you actually used. The app will update calories, protein and your pantry by the difference.</p>
+      <div id="historyIngredientEditor" class="meal-amount-editor"></div>
+      <p id="historyEditPreview" class="history-edit-preview"></p>
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+        <button class="btn btn-primary" value="default" type="submit">Save change</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="mealDialog">
+    <div class="dialog-card wide">
+      <div class="dialog-head">
+        <div>
+          <p id="mealDialogType" class="eyebrow"></p>
+          <h2 id="mealDialogTitle"></h2>
+        </div>
+        <button id="closeMealDialog" class="icon-btn" aria-label="Close" type="button">×</button>
+      </div>
+      <div id="mealDialogContent"></div>
+    </div>
+  </dialog>
+
+  <dialog id="cookingDialog">
+    <div class="dialog-card cooking-card">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">GUIDED COOKING</p>
+          <h2 id="cookingTitle">Cooking mode</h2>
+        </div>
+        <button id="closeCookingDialog" class="icon-btn" aria-label="Close cooking mode" type="button">×</button>
+      </div>
+      <div class="cooking-progress-wrap" aria-label="Cooking progress">
+        <div class="cooking-progress-track"><div id="cookingProgressBar" class="cooking-progress-bar"></div></div>
+        <div class="cooking-progress-meta"><strong id="cookingStepLabel">Step 1 of 1</strong><span id="cookingStepCount">0% complete</span></div>
+      </div>
+      <div id="cookingActiveTimers" class="active-timers" hidden></div>
+      <div id="cookingParallelNote" class="parallel-note" hidden></div>
+      <article class="cooking-step-card">
+        <p id="cookingStepEyebrow" class="eyebrow">STEP</p>
+        <h3 id="cookingStepTitle">Get ready</h3>
+        <p id="cookingStepText" class="cooking-step-text"></p>
+        <div id="cookingTimerPanel" class="timer-panel" hidden>
+          <div id="cookingTimerDisplay" class="timer-display">00:00</div>
+          <div class="timer-actions">
+            <button id="cookingTimerStart" class="btn btn-primary" type="button">Start timer</button>
+            <button id="cookingTimerPause" class="btn btn-secondary" type="button">Pause</button>
+            <button id="cookingTimerReset" class="btn btn-ghost" type="button">Reset</button>
+          </div>
+          <p id="cookingTimerHint" class="hint"></p>
+        </div>
+      </article>
+      <div class="cooking-nav">
+        <button id="cookingPrevBtn" class="btn btn-ghost" type="button">Back</button>
+        <button id="cookingNextBtn" class="btn btn-primary" type="button">Done — next step</button>
+      </div>
+      <p class="hint cooking-safety-note">Times are practical guides. Follow packet instructions when they differ, and make sure poultry/minced meat is cooked fully through before eating.</p>
+    </div>
+  </dialog>
+
+  <div id="toast" class="toast" role="status" aria-live="polite"></div>
+
+  <script src="app.js"></script>
+</body>
+</html>

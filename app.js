@@ -1,0 +1,2498 @@
+const STORAGE_KEY = "pantryMealPlanner_v01";
+
+const localDateISO = (date = new Date()) => {
+  const y = date.getFullYear();
+  const m = String(date.getMonth() + 1).padStart(2, "0");
+  const d = String(date.getDate()).padStart(2, "0");
+  return `${y}-${m}-${d}`;
+};
+const todayISO = () => localDateISO();
+const inDaysISO = (days) => {
+  const d = new Date();
+  d.setDate(d.getDate() + days);
+  return localDateISO(d);
+};
+const historyLocalDate = (value) => {
+  if (!value) return "";
+  const d = new Date(value);
+  return Number.isNaN(d.getTime()) ? String(value).slice(0, 10) : localDateISO(d);
+};
+
+const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
+
+const defaultState = {
+  goals: { calories: 1750, protein: 140 },
+  daily: { date: todayISO(), calories: 0, protein: 0 },
+  preferences: {
+    airFryer: true,
+    microwave: true,
+    microwaveWatts: 800,
+    hobException: true,
+    ovenException: true,
+    autoDeduct: true,
+    autoLowStock: true,
+    smartMealType: "auto",
+    smartTimeLimit: 20,
+    smartAppetite: "normal",
+    smartPriority: "balanced",
+    smartOnlyAvailable: true,
+  },
+  inventory: [
+    { id: uid(), key: "frozen-spinach", name: "Frozen spinach", qty: 500, unit: "g", location: "freezer", expiry: "", approx: true, lowThreshold: 150 },
+    { id: uid(), key: "frozen-mixed-veg", name: "Frozen mixed vegetables", qty: 500, unit: "g", location: "freezer", expiry: "", approx: true, lowThreshold: 150 },
+    { id: uid(), key: "frozen-fruit", name: "Frozen fruit", qty: 500, unit: "g", location: "freezer", expiry: "", approx: true, lowThreshold: 150 },
+    { id: uid(), key: "cottage-cheese", name: "Cottage cheese", qty: 400, unit: "g", location: "fridge", expiry: inDaysISO(3), approx: true, lowThreshold: 150 },
+    { id: uid(), key: "eggs", name: "Eggs", qty: 6, unit: "count", location: "fridge", expiry: inDaysISO(10), approx: true, lowThreshold: 3 },
+    { id: uid(), key: "wholemeal-bread", name: "Wholemeal bread", qty: 8, unit: "slice", location: "cupboard", expiry: inDaysISO(4), approx: true, lowThreshold: 3 },
+    { id: uid(), key: "banana", name: "Bananas", qty: 3, unit: "count", location: "counter", expiry: "", freshness: "fresh", approx: true, lowThreshold: 2 },
+    { id: uid(), key: "lettuce", name: "Lettuce / salad leaves", qty: 250, unit: "g", location: "fridge", expiry: inDaysISO(3), approx: true, lowThreshold: 100 },
+    { id: uid(), key: "red-onion", name: "Red onion", qty: 2, unit: "count", location: "cupboard", expiry: inDaysISO(10), approx: true, lowThreshold: 1 },
+    { id: uid(), key: "cheese-slice", name: "Cheese slices", qty: 4, unit: "slice", location: "fridge", expiry: inDaysISO(10), approx: true, lowThreshold: 2, staple: false },
+    { id: uid(), key: "salt", name: "Salt", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+    { id: uid(), key: "black-pepper", name: "Black pepper", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+    { id: uid(), key: "olive-oil", name: "Olive oil", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+    { id: uid(), key: "balsamic", name: "Balsamic / Modena vinaigrette", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+    { id: uid(), key: "garlic", name: "Garlic / garlic granules", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+    { id: uid(), key: "paprika", name: "Paprika", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+    { id: uid(), key: "chilli", name: "Chilli flakes / chilli powder", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+    { id: uid(), key: "oregano", name: "Oregano", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+    { id: uid(), key: "basil", name: "Basil", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+    { id: uid(), key: "dill", name: "Dill", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+    { id: uid(), key: "mustard", name: "Mustard", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
+  ],
+  shopping: [],
+  history: [],
+};
+
+const recipes = [
+  {
+    id: "cottage-toast-salad",
+    name: "Cottage cheese & toast salad",
+    type: "lunch",
+    calories: 435,
+    protein: 36,
+    time: "5 min",
+    methods: ["No cook", "Toaster"],
+    ingredients: [
+      { key: "cottage-cheese", name: "Cottage cheese", qty: 200, unit: "g" },
+      { key: "wholemeal-bread", name: "Wholemeal bread", qty: 2, unit: "slice" },
+      { key: "lettuce", name: "Lettuce / salad leaves", qty: 150, unit: "g" },
+      { key: "red-onion", name: "Red onion", qty: 0.25, unit: "count" },
+    ],
+    staples: [
+      { key: "salt", name: "Salt", amount: "1/8 tsp (optional)" },
+      { key: "black-pepper", name: "Black pepper", amount: "1/4 tsp" },
+      { key: "balsamic", name: "Balsamic / Modena vinaigrette", amount: "15 ml" },
+      { key: "dill", name: "Dill", amount: "1/4 tsp" }
+    ],
+    steps: [
+      "Toast the bread.",
+      "Add salad leaves, onion and cottage cheese to a bowl.",
+      "Add the measured seasoning and balsamic, toss, and serve with the toast.",
+    ],
+  },
+  {
+    id: "warm-yoghurt-oats-fruit",
+    name: "Warm oats, yoghurt & thawed fruit",
+    type: "breakfast",
+    calories: 360,
+    protein: 30,
+    time: "6 min",
+    methods: ["Microwave"],
+    ingredients: [
+      { key: "oats", name: "Oats", qty: 40, unit: "g" },
+      { key: "greek-yoghurt", name: "0% Greek / high-protein yoghurt", qty: 200, unit: "g" },
+      { key: "frozen-fruit", name: "Frozen fruit", qty: 100, unit: "g" },
+      { key: "milk", name: "Semi-skimmed milk", qty: 100, unit: "ml" },
+    ],
+    steps: [
+      "Thaw the fruit overnight in the fridge or microwave for 20–40 sec.",
+      "Microwave the oats with the milk until thick.",
+      "Cool for 1 min, then stir in the yoghurt and fruit.",
+    ],
+  },
+  {
+    id: "eggs-toast-banana",
+    name: "Eggs, toast & banana",
+    type: "breakfast",
+    calories: 390,
+    protein: 22,
+    time: "10 min",
+    methods: ["Air fryer", "Microwave", "Toaster"],
+    ingredients: [
+      { key: "eggs", name: "Eggs", qty: 2, unit: "count" },
+      { key: "wholemeal-bread", name: "Wholemeal bread", qty: 1, unit: "slice" },
+      { key: "banana", name: "Banana", qty: 1, unit: "count" },
+    ],
+    optional: [{ key: "cheese-slice", name: "Cheese slice", qty: 1, unit: "slice" }],
+    staples: [
+      { key: "salt", name: "Salt", amount: "1/8 tsp (optional)" },
+      { key: "black-pepper", name: "Black pepper", amount: "1/4 tsp" }
+    ],
+    steps: [
+      "Cook the eggs and season them with the measured salt and pepper.",
+      "Toast the bread.",
+      "Serve with the banana; add the cheese slice only if wanted.",
+    ],
+  },
+  {
+    id: "chicken-spinach-rice",
+    name: "Chicken, spinach & rice bowl",
+    type: "dinner",
+    calories: 520,
+    protein: 52,
+    time: "20 min",
+    methods: ["Air fryer", "Microwave"],
+    ingredients: [
+      { key: "chicken-breast", name: "Chicken breast", qty: 180, unit: "g" },
+      { key: "rice", name: "Rice", qty: 75, unit: "g" },
+      { key: "frozen-spinach", name: "Frozen spinach", qty: 100, unit: "g" },
+      { key: "frozen-mixed-veg", name: "Frozen mixed vegetables", qty: 150, unit: "g" },
+    ],
+    staples: [
+      { key: "salt", name: "Salt", amount: "1/8 tsp (optional)" },
+      { key: "black-pepper", name: "Black pepper", amount: "1/4 tsp" },
+      { key: "paprika", name: "Paprika", amount: "1 tsp" },
+      { key: "garlic", name: "Garlic / garlic granules", amount: "1/2 tsp" },
+      { key: "chilli", name: "Chilli flakes / chilli powder", amount: "1/4 tsp (optional)" }
+    ],
+    steps: [
+      "Coat 180 g chicken with the measured seasoning.",
+      "Air-fry at 180°C for 15–18 min, turning halfway; cook fully through.",
+      "Microwave the rice, spinach and mixed vegetables until hot throughout.",
+      "Combine in a bowl and serve.",
+    ],
+  },
+  {
+    id: "turkey-rice-veg",
+    name: "Turkey, rice & vegetables",
+    type: "dinner",
+    calories: 540,
+    protein: 55,
+    time: "20 min",
+    methods: ["Air fryer", "Microwave"],
+    ingredients: [
+      { key: "turkey-breast", name: "Turkey breast / lean turkey", qty: 180, unit: "g" },
+      { key: "rice", name: "Rice", qty: 75, unit: "g" },
+      { key: "frozen-mixed-veg", name: "Frozen mixed vegetables", qty: 200, unit: "g" },
+    ],
+    staples: [
+      { key: "salt", name: "Salt", amount: "1/8 tsp (optional)" },
+      { key: "black-pepper", name: "Black pepper", amount: "1/4 tsp" },
+      { key: "paprika", name: "Paprika", amount: "1 tsp" },
+      { key: "garlic", name: "Garlic / garlic granules", amount: "1/2 tsp" }
+    ],
+    steps: [
+      "Coat the turkey with the measured seasoning.",
+      "Air-fry at 180°C for 15–18 min, turning halfway; cook fully through.",
+      "Microwave the rice and vegetables until hot throughout.",
+      "Serve together.",
+    ],
+  },
+  {
+    id: "spinach-bolognese",
+    name: "Spinach spaghetti bolognese",
+    type: "dinner",
+    calories: 635,
+    protein: 49,
+    time: "25 min",
+    methods: ["Hob — exception"],
+    ingredients: [
+      { key: "spaghetti", name: "Dry spaghetti", qty: 75, unit: "g" },
+      { key: "beef-mince-5", name: "5% beef mince", qty: 150, unit: "g" },
+      { key: "passata", name: "Passata / chopped tomatoes", qty: 200, unit: "g" },
+      { key: "onion", name: "Onion", qty: 0.5, unit: "count" },
+      { key: "frozen-spinach", name: "Frozen spinach", qty: 100, unit: "g" },
+    ],
+    staples: [
+      { key: "salt", name: "Salt", amount: "1/8 tsp (optional)" },
+      { key: "black-pepper", name: "Black pepper", amount: "1/4 tsp" },
+      { key: "garlic", name: "Garlic / garlic granules", amount: "1/2 tsp" },
+      { key: "oregano", name: "Oregano", amount: "1 tsp" },
+      { key: "basil", name: "Basil", amount: "1/2 tsp" }
+    ],
+    steps: [
+      "Cook the spaghetti according to the pack.",
+      "Brown the mince for 5–7 min, then add onion, passata, spinach and the measured seasoning.",
+      "Simmer for 8–10 min until the meat is fully cooked and the sauce is hot.",
+      "Mix with the spaghetti and serve.",
+    ],
+  },
+  {
+    id: "thawed-fruit-yoghurt-shake",
+    name: "Thawed-fruit yoghurt shake",
+    type: "snack",
+    calories: 270,
+    protein: 25,
+    time: "4 min",
+    methods: ["Blender / no heat"],
+    ingredients: [
+      { key: "greek-yoghurt", name: "0% Greek / high-protein yoghurt", qty: 200, unit: "g" },
+      { key: "milk", name: "Semi-skimmed milk", qty: 150, unit: "ml" },
+      { key: "frozen-fruit", name: "Frozen fruit", qty: 100, unit: "g" },
+    ],
+    steps: [
+      "Thaw the fruit first.",
+      "Blend the fruit, yoghurt and milk for 30–45 sec until smooth; use room-temperature milk if preferred.",
+    ],
+  },
+];
+
+// Approximate nutrition used only to recalculate changes from the suggested recipe amounts.
+// Product labels and user-entered nutrition can replace these values later.
+const nutritionCatalog = {
+  "cottage-cheese": { unit: "g", caloriesPer100: 75, proteinPer100: 12.5 },
+  "wholemeal-bread": { unit: "slice", caloriesPerUnit: 95, proteinPerUnit: 4 },
+  "lettuce": { unit: "g", caloriesPer100: 15, proteinPer100: 1.4 },
+  "red-onion": { unit: "count", caloriesPerUnit: 44, proteinPerUnit: 1.2 },
+  "onion": { unit: "count", caloriesPerUnit: 44, proteinPerUnit: 1.2 },
+  "oats": { unit: "g", caloriesPer100: 370, proteinPer100: 13 },
+  "greek-yoghurt": { unit: "g", caloriesPer100: 60, proteinPer100: 10 },
+  "frozen-fruit": { unit: "g", caloriesPer100: 50, proteinPer100: 1 },
+  "milk": { unit: "ml", caloriesPer100: 47, proteinPer100: 3.6 },
+  "eggs": { unit: "count", caloriesPerUnit: 72, proteinPerUnit: 6.3 },
+  "banana": { unit: "count", caloriesPerUnit: 105, proteinPerUnit: 1.3 },
+  "cheese-slice": { unit: "slice", caloriesPerUnit: 70, proteinPerUnit: 4.5 },
+  "chicken-breast": { unit: "g", caloriesPer100: 120, proteinPer100: 23 },
+  "turkey-breast": { unit: "g", caloriesPer100: 115, proteinPer100: 24 },
+  "rice": { unit: "g", caloriesPer100: 350, proteinPer100: 7 },
+  "spaghetti": { unit: "g", caloriesPer100: 350, proteinPer100: 12 },
+  "frozen-spinach": { unit: "g", caloriesPer100: 25, proteinPer100: 2.8 },
+  "frozen-mixed-veg": { unit: "g", caloriesPer100: 50, proteinPer100: 3 },
+  "beef-mince-5": { unit: "g", caloriesPer100: 137, proteinPer100: 21.4 },
+  "passata": { unit: "g", caloriesPer100: 30, proteinPer100: 1.5 },
+};
+
+function nutritionForAmount(key, unit, qty) {
+  const info = nutritionCatalog[key];
+  if (!info || info.unit !== unit || !Number.isFinite(Number(qty))) return { calories: 0, protein: 0, known: false };
+  if (unit === "g" || unit === "ml") {
+    return { calories: (Number(qty) / 100) * info.caloriesPer100, protein: (Number(qty) / 100) * info.proteinPer100, known: true };
+  }
+  return { calories: Number(qty) * info.caloriesPerUnit, protein: Number(qty) * info.proteinPerUnit, known: true };
+}
+
+function nutritionDelta(key, unit, qtyDelta) {
+  const n = nutritionForAmount(key, unit, qtyDelta);
+  return { calories: n.calories, protein: n.protein };
+}
+
+const substitutions = {
+  rice: [
+    {
+      key: "spaghetti", name: "Dry spaghetti", unit: "g", qty: (req) => req.qty,
+      caloriesDelta: 0, proteinDelta: 4,
+      instruction: (qty) => `Cook ${formatQty(qty)} g dry spaghetti according to the packet instructions and use it instead of the rice.`,
+      stepMatch: /rice/i,
+    },
+    {
+      key: "wholemeal-bread", name: "Wholemeal bread", unit: "slice", qty: () => 3,
+      caloriesDelta: -30, proteinDelta: 4,
+      instruction: () => "Toast 3 slices of wholemeal bread and serve them alongside the bowl instead of rice.",
+      stepMatch: /rice/i,
+    },
+  ],
+  spaghetti: [
+    {
+      key: "rice", name: "Rice", unit: "g", qty: (req) => req.qty,
+      caloriesDelta: 0, proteinDelta: -4,
+      instruction: (qty) => `Cook ${formatQty(qty)} g rice and use it instead of the spaghetti.`,
+      stepMatch: /spaghetti|pasta/i,
+    },
+  ],
+  "chicken-breast": [
+    {
+      key: "turkey-breast", name: "Turkey breast / lean turkey", unit: "g", qty: (req) => req.qty,
+      caloriesDelta: 0, proteinDelta: 2,
+      instruction: (qty) => `Season ${formatQty(qty)} g turkey and air-fry until fully cooked through; use it instead of chicken.`,
+      stepMatch: /chicken/i,
+    },
+  ],
+  "turkey-breast": [
+    {
+      key: "chicken-breast", name: "Chicken breast", unit: "g", qty: (req) => req.qty,
+      caloriesDelta: 0, proteinDelta: -2,
+      instruction: (qty) => `Season ${formatQty(qty)} g chicken breast and air-fry until fully cooked through; use it instead of turkey.`,
+      stepMatch: /turkey/i,
+    },
+  ],
+  "frozen-mixed-veg": [
+    {
+      key: "frozen-spinach", name: "Frozen spinach", unit: "g", qty: (req) => req.qty,
+      caloriesDelta: -30, proteinDelta: 0,
+      instruction: (qty) => `Microwave ${formatQty(qty)} g frozen spinach until steaming hot and use it instead of the mixed vegetables.`,
+      stepMatch: /vegetable/i,
+    },
+  ],
+  "frozen-spinach": [
+    {
+      key: "frozen-mixed-veg", name: "Frozen mixed vegetables", unit: "g", qty: (req) => req.qty,
+      caloriesDelta: 25, proteinDelta: 0,
+      instruction: (qty) => `Microwave ${formatQty(qty)} g frozen mixed vegetables until steaming hot and use them instead of the spinach.`,
+      stepMatch: /spinach/i,
+    },
+  ],
+};
+
+let activeMealContext = null;
+let cookingModeState = null;
+let cookingTimerInterval = null;
+
+let state = loadState();
+
+function migrateState(parsed) {
+  parsed.preferences = parsed.preferences || {};
+  if (![700, 800, 900, 1000].includes(Number(parsed.preferences.microwaveWatts))) parsed.preferences.microwaveWatts = 800;
+  if (!["auto", "all", "breakfast", "lunch", "dinner", "snack"].includes(parsed.preferences.smartMealType)) parsed.preferences.smartMealType = "auto";
+  if (![0, 10, 20, 30].includes(Number(parsed.preferences.smartTimeLimit))) parsed.preferences.smartTimeLimit = 20;
+  if (!["light", "normal", "hungry"].includes(parsed.preferences.smartAppetite)) parsed.preferences.smartAppetite = "normal";
+  if (!["balanced", "protein", "use-soon", "quick"].includes(parsed.preferences.smartPriority)) parsed.preferences.smartPriority = "balanced";
+  if (typeof parsed.preferences.smartOnlyAvailable !== "boolean") parsed.preferences.smartOnlyAvailable = true;
+  parsed.inventory = Array.isArray(parsed.inventory) ? parsed.inventory : [];
+  parsed.inventory.forEach((item) => {
+    if (typeof item.staple !== "boolean") item.staple = item.unit === "stock";
+    if (!item.freshness) item.freshness = "auto";
+    if (item.key === "banana" && item.location === "other") item.location = "counter";
+  });
+  const defaultStaples = defaultState.inventory.filter((item) => item.staple);
+  defaultStaples.forEach((staple) => {
+    if (!parsed.inventory.some((item) => item.key === staple.key)) parsed.inventory.push(structuredClone(staple));
+  });
+
+  parsed.history = Array.isArray(parsed.history) ? parsed.history : [];
+  parsed.history = parsed.history.map((entry) => {
+    const recipe = recipes.find((r) => r.id === entry.recipeId);
+    const servings = Number(entry.servings) || 1;
+    const baseCalories = Number(entry.baseCalories) || (recipe ? recipe.calories : (Number(entry.calories) || 0));
+    const baseProtein = Number(entry.baseProtein) || (recipe ? recipe.protein : (Number(entry.protein) || 0));
+    const perServingDeductions = Array.isArray(entry.perServingDeductions)
+      ? entry.perServingDeductions
+      : (recipe ? recipe.ingredients.map((x) => ({ key: x.key, name: x.name, qty: x.qty, unit: x.unit })) : []);
+    return {
+      ...entry,
+      servings,
+      baseCalories,
+      baseProtein,
+      calories: Number(entry.calories) || baseCalories * servings,
+      protein: Number(entry.protein) || baseProtein * servings,
+      status: entry.status || "active",
+      deducted: typeof entry.deducted === "boolean" ? entry.deducted : Boolean(parsed.preferences?.autoDeduct),
+      perServingDeductions,
+      substitutions: entry.substitutions || {},
+      ingredientDetails: Array.isArray(entry.ingredientDetails) ? entry.ingredientDetails : perServingDeductions.map((x) => ({ ...x, qty: Number(x.qty) * servings })),
+    };
+  });
+  parsed.version = "0.10";
+  return parsed;
+}
+
+function loadState() {
+  try {
+    const raw = localStorage.getItem(STORAGE_KEY);
+    if (!raw) return structuredClone(defaultState);
+    const parsed = migrateState(JSON.parse(raw));
+    if (!parsed.daily || parsed.daily.date !== todayISO()) {
+      parsed.daily = { date: todayISO(), calories: 0, protein: 0 };
+    }
+    return parsed;
+  } catch {
+    return structuredClone(defaultState);
+  }
+}
+
+function saveState() {
+  localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function normaliseKey(name) {
+  return name.trim().toLowerCase().replace(/[^a-z0-9]+/g, "-").replace(/^-|-$/g, "");
+}
+
+function findInventory(key) {
+  return state.inventory.find((item) => item.key === key);
+}
+
+function stapleAvailability(recipe) {
+  return (recipe.staples || []).map((req) => {
+    const item = findInventory(req.key);
+    return { ...req, item, inStock: Boolean(item && item.qty > 0) };
+  });
+}
+
+function daysUntil(dateString) {
+  if (!dateString) return null;
+  const start = new Date(`${todayISO()}T00:00:00`);
+  const end = new Date(`${dateString}T00:00:00`);
+  return Math.ceil((end - start) / 86400000);
+}
+
+function itemStatus(item) {
+  const days = daysUntil(item.expiry);
+  if (item.staple) return item.qty > 0 ? { label: "In stock", cls: "good" } : { label: "Out", cls: "danger" };
+  if (item.qty <= 0) return { label: "Out", cls: "danger" };
+  if (item.freshness === "today") return { label: "Use today", cls: "warn" };
+  if (item.freshness === "soon") return { label: "Use soon", cls: "warn" };
+  if (item.freshness === "fresh") return { label: "Fresh", cls: "good" };
+  if (days !== null && days < 0) return { label: "Check date", cls: "danger" };
+  if (days !== null && days <= 2) return { label: "Use soon", cls: "warn" };
+  if (item.lowThreshold && item.qty <= item.lowThreshold) return { label: "Low", cls: "warn" };
+  return { label: item.approx ? "Approx." : "OK", cls: "good" };
+}
+
+function availabilityForIngredients(ingredients) {
+  let haveCount = 0;
+  let expiringBoost = 0;
+  const details = ingredients.map((req) => {
+    const item = findInventory(req.key);
+    const enough = Boolean(item && item.unit === req.unit && item.qty >= req.qty);
+    if (enough) haveCount += 1;
+    if (item && enough) {
+      const status = itemStatus(item).label;
+      if (status === "Use today") expiringBoost += 2;
+      else if (status === "Use soon") expiringBoost += 1;
+    }
+    return { ...req, item, enough, missingQty: item && item.unit === req.unit ? Math.max(0, req.qty - item.qty) : req.qty };
+  });
+  const percent = ingredients.length ? Math.round((haveCount / ingredients.length) * 100) : 100;
+  return { percent, complete: haveCount === ingredients.length, details, expiringBoost };
+}
+
+function availabilityFor(recipe) {
+  return availabilityForIngredients(recipe.ingredients);
+}
+
+function substitutionCandidatesFor(req) {
+  return (substitutions[req.key] || []).map((candidate) => {
+    const qty = typeof candidate.qty === "function" ? candidate.qty(req) : candidate.qty;
+    const item = findInventory(candidate.key);
+    const enough = Boolean(item && item.unit === candidate.unit && item.qty >= qty);
+    return { ...candidate, qty, item, enough, original: req };
+  }).filter((candidate) => candidate.enough);
+}
+
+
+function microwaveSecondsAtWatts(secondsAt800) {
+  const watts = Number(state.preferences?.microwaveWatts) || 800;
+  return Math.max(30, Math.round((secondsAt800 * 800 / watts) / 5) * 5);
+}
+
+function formatDuration(seconds) {
+  const total = Math.max(0, Math.round(seconds));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  if (!mins) return `${secs} sec`;
+  if (!secs) return `${mins} min`;
+  return `${mins} min ${String(secs).padStart(2, "0")} sec`;
+}
+
+function ingredientByOriginalOrKey(ingredients, key) {
+  return ingredients.find((x) => x.originalKey === key) || ingredients.find((x) => x.key === key);
+}
+
+function microwaveRiceStep(ing) {
+  if (!ing) return null;
+  if (ing.key === "rice") {
+    const water = Math.max(50, Math.round(Number(ing.qty) * 2));
+    const cook = formatDuration(microwaveSecondsAtWatts(600));
+    return `Rice: rinse ${formatQty(ing.qty)} g dry rice, add ${water} ml water in a large microwave-safe bowl, cover loosely, microwave ${cook}, then rest covered for 5 min and fluff.`;
+  }
+  if (ing.key === "spaghetti") {
+    return `Pasta: boil ${formatQty(ing.qty)} g dry spaghetti for about 9–11 min, or follow the packet time; drain.`;
+  }
+  if (ing.key === "wholemeal-bread") {
+    return `Bread: toast ${formatQty(ing.qty)} slice${Number(ing.qty) === 1 ? "" : "s"} for about 2–3 min, or to your preferred browning.`;
+  }
+  return `Cook ${formatQty(ing.qty)} ${ing.unit} ${ing.name} according to the pack.`;
+}
+
+function microwaveSpinachStep(ing) {
+  if (!ing) return null;
+  const qty = Number(ing.qty) || 100;
+  const seconds800 = Math.max(150, 210 * (qty / 100));
+  const waterMl = Math.max(10, Math.round(qty / 100) * 15);
+  const cook = formatDuration(microwaveSecondsAtWatts(seconds800));
+  return `Spinach: put ${formatQty(qty)} g frozen spinach in a covered microwave-safe bowl with about ${waterMl} ml water; microwave ${cook}, stir once halfway, then stand 1 min.`;
+}
+
+function microwaveVegStep(ing) {
+  if (!ing) return null;
+  const qty = Number(ing.qty) || 150;
+  const seconds800 = Math.max(150, 240 * (qty / 150));
+  const waterMl = Math.max(15, Math.round(qty / 75) * 15);
+  const cook = formatDuration(microwaveSecondsAtWatts(seconds800));
+  return `Vegetables: put ${formatQty(qty)} g frozen mixed vegetables in a covered microwave-safe bowl with about ${waterMl} ml water; microwave ${cook}, stir halfway, then stand 1 min.`;
+}
+
+function buildGuidedSteps(recipe, ingredients, fallbackSteps) {
+  const watts = Number(state.preferences?.microwaveWatts) || 800;
+  const byKey = (key) => ingredients.find((x) => x.key === key);
+  const carb = ingredientByOriginalOrKey(ingredients, "rice") || ingredientByOriginalOrKey(ingredients, "spaghetti");
+  const chicken = byKey("chicken-breast");
+  const turkey = byKey("turkey-breast");
+  const spinach = byKey("frozen-spinach");
+  const veg = byKey("frozen-mixed-veg");
+  const oats = byKey("oats");
+  const milk = byKey("milk");
+  const fruit = byKey("frozen-fruit");
+  const eggs = byKey("eggs");
+  const bread = byKey("wholemeal-bread");
+  const mince = byKey("beef-mince-5");
+  const passata = byKey("passata");
+  const onion = byKey("onion");
+
+  switch (recipe.id) {
+    case "chicken-spinach-rice": {
+      const steps = [];
+      if (carb) steps.push(microwaveRiceStep(carb));
+      if (chicken) steps.push(`Chicken: coat ${formatQty(chicken.qty)} g with the measured seasoning. Air-fry at 180°C for 15–18 min, turning at about 8 min; the centre should reach 75°C.`);
+      if (spinach) steps.push(microwaveSpinachStep(spinach));
+      if (veg) steps.push(microwaveVegStep(veg));
+      steps.push("Combine everything in a bowl and serve.");
+      return steps.filter(Boolean);
+    }
+    case "turkey-rice-veg": {
+      const steps = [];
+      if (carb) steps.push(microwaveRiceStep(carb));
+      if (turkey) steps.push(`Turkey: coat ${formatQty(turkey.qty)} g with the measured seasoning. Air-fry at 180°C for 15–18 min, turning at about 8 min; cook fully through.`);
+      if (veg) steps.push(microwaveVegStep(veg));
+      steps.push("Serve the turkey with the rice and vegetables.");
+      return steps.filter(Boolean);
+    }
+    case "warm-yoghurt-oats-fruit": {
+      const fruitQty = fruit ? formatQty(fruit.qty) : "100";
+      const oatQty = oats ? formatQty(oats.qty) : "40";
+      const milkQty = milk ? formatQty(milk.qty) : "100";
+      const oatTime = formatDuration(microwaveSecondsAtWatts(120));
+      return [
+        `Fruit: thaw ${fruitQty} g overnight in the fridge, or microwave for 20–40 sec until just softened.`,
+        `Oats: mix ${oatQty} g oats with ${milkQty} ml milk in a large bowl. Microwave ${oatTime}, stirring halfway; stand 1 min.`,
+        "Stir in the yoghurt and thawed fruit, then serve.",
+      ];
+    }
+    case "eggs-toast-banana": {
+      const eggQty = eggs ? formatQty(eggs.qty) : "2";
+      const breadQty = bread ? formatQty(bread.qty) : "1";
+      const first = formatDuration(microwaveSecondsAtWatts(45));
+      const second = formatDuration(microwaveSecondsAtWatts(35));
+      return [
+        `Eggs: beat ${eggQty} egg${Number(eggQty) === 1 ? "" : "s"} in a microwave-safe bowl, season, microwave ${first}, stir, then microwave another ${second} or until set.`,
+        `Toast ${breadQty} slice${Number(breadQty) === 1 ? "" : "s"} for about 2–3 min, or to your preferred browning.`,
+        "Serve with the banana; add the cheese slice only if wanted.",
+      ];
+    }
+    case "spinach-bolognese": {
+      const pasta = ingredientByOriginalOrKey(ingredients, "spaghetti");
+      const steps = [];
+      if (pasta) steps.push(microwaveRiceStep(pasta));
+      if (mince) steps.push(`Sauce: brown ${formatQty(mince.qty)} g mince on the hob for 5–7 min, breaking it up as it cooks.`);
+      const extras = [];
+      if (onion) extras.push(`${formatQty(onion.qty)} onion`);
+      if (passata) extras.push(`${formatQty(passata.qty)} g passata`);
+      if (spinach) extras.push(`${formatQty(spinach.qty)} g spinach`);
+      steps.push(`Add ${extras.join(", ")} and the measured seasoning. Simmer 8–10 min, stirring occasionally, until the meat is fully cooked and the sauce is hot.`);
+      steps.push("Mix the sauce with the cooked pasta/rice and serve.");
+      return steps.filter(Boolean);
+    }
+    case "cottage-toast-salad":
+      return [
+        `Toast ${bread ? formatQty(bread.qty) : "2"} slice${bread && Number(bread.qty) === 1 ? "" : "s"} for about 2–3 min.`,
+        "Put the salad leaves, onion and cottage cheese in a bowl.",
+        "Add the measured seasoning and balsamic, toss for 20–30 sec, and serve with the toast.",
+      ];
+    case "thawed-fruit-yoghurt-shake":
+      return [
+        `Thaw ${fruit ? formatQty(fruit.qty) : "100"} g fruit overnight in the fridge, or microwave for 20–40 sec until softened.`,
+        "Blend the fruit, yoghurt and milk for 30–45 sec until smooth.",
+      ];
+    case "smart-goal-bowl":
+    case "smart-quick-plate":
+    case "smart-breakfast-fit":
+      return fallbackSteps;
+    default:
+      return fallbackSteps;
+  }
+}
+
+function resolveMeal(recipe, selections = {}, amounts = {}) {
+  let calories = recipe.calories;
+  let protein = recipe.protein;
+  const substitutionNotes = [];
+  const steps = [...recipe.steps];
+  const resolvedIngredients = recipe.ingredients.map((req) => {
+    const selectedKey = selections[req.key];
+    let resolved;
+    let baseQty = req.qty;
+    if (!selectedKey) {
+      resolved = { ...req, originalKey: req.key, originalName: req.name, substituted: false };
+    } else {
+      const candidate = substitutionCandidatesFor(req).find((x) => x.key === selectedKey);
+      if (!candidate) {
+        resolved = { ...req, originalKey: req.key, originalName: req.name, substituted: false };
+      } else {
+        calories += Number(candidate.caloriesDelta || 0);
+        protein += Number(candidate.proteinDelta || 0);
+        baseQty = candidate.qty;
+        const instruction = candidate.instruction ? candidate.instruction(candidate.qty) : `Use ${candidate.name} instead of ${req.name}.`;
+        substitutionNotes.push(`${candidate.name} instead of ${req.name}: ${instruction}`);
+        if (candidate.stepMatch) {
+          for (let i = 0; i < steps.length; i += 1) {
+            candidate.stepMatch.lastIndex = 0;
+            if (candidate.stepMatch.test(steps[i])) {
+              steps[i] = instruction;
+              break;
+            }
+          }
+        }
+        resolved = {
+          key: candidate.key,
+          name: candidate.name,
+          qty: candidate.qty,
+          unit: candidate.unit,
+          originalKey: req.key,
+          originalName: req.name,
+          substituted: true,
+        };
+      }
+    }
+
+    const customQty = Number(amounts[req.key]);
+    const finalQty = Number.isFinite(customQty) && customQty > 0 ? customQty : baseQty;
+    const deltaQty = finalQty - baseQty;
+    if (deltaQty) {
+      const delta = nutritionDelta(resolved.key, resolved.unit, deltaQty);
+      calories += delta.calories;
+      protein += delta.protein;
+    }
+    return { ...resolved, qty: finalQty, suggestedQty: baseQty };
+  });
+
+  // Keep any explicit amount references in the written steps aligned with the editable quantities.
+  resolvedIngredients.forEach((ing) => {
+    const original = recipe.ingredients.find((x) => x.key === ing.originalKey);
+    if (!original || original.unit !== ing.unit || original.qty === ing.qty) return;
+    const escaped = String(original.qty).replace('.', '\\.');
+    const unitPattern = ing.unit === 'g' || ing.unit === 'ml' ? `\\s*${ing.unit}` : '';
+    const re = new RegExp(`${escaped}${unitPattern}`, 'g');
+    for (let i = 0; i < steps.length; i += 1) {
+      steps[i] = steps[i].replace(re, `${formatQty(ing.qty)}${ing.unit === 'g' || ing.unit === 'ml' ? ` ${ing.unit}` : ''}`);
+    }
+  });
+
+  const guidedSteps = buildGuidedSteps(recipe, resolvedIngredients, steps);
+
+  return {
+    recipe,
+    ingredients: resolvedIngredients,
+    calories: Math.max(0, Math.round(calories)),
+    protein: Math.max(0, Math.round(protein * 10) / 10),
+    substitutionNotes,
+    steps: guidedSteps,
+    selections: { ...selections },
+    amounts: { ...amounts },
+  };
+}
+
+
+function durationTextToSeconds(text) {
+  if (!text) return 0;
+  const minSec = String(text).match(/(\d+)\s*min(?:\s*(\d+)\s*sec)?/i);
+  if (minSec) return Number(minSec[1]) * 60 + Number(minSec[2] || 0);
+  const sec = String(text).match(/(\d+)\s*sec/i);
+  return sec ? Number(sec[1]) : 0;
+}
+
+function timerMetaForCookingStep(text) {
+  const t = String(text || "");
+  const lower = t.toLowerCase();
+  let seconds = 0;
+  let hint = "";
+
+  const rangeMin = t.match(/(\d+)\s*[–-]\s*(\d+)\s*min/i);
+  const rangeSec = t.match(/(\d+)\s*[–-]\s*(\d+)\s*sec/i);
+  if (rangeMin) seconds = Number(rangeMin[1]) * 60;
+  else if (rangeSec) seconds = Math.round((Number(rangeSec[1]) + Number(rangeSec[2])) / 2);
+  else seconds = durationTextToSeconds(t);
+
+  if (lower.includes("air-fry") && rangeMin) {
+    hint = `Start with ${rangeMin[1]} min. Turn the food at the stated halfway point, then check doneness; add up to ${Number(rangeMin[2]) - Number(rangeMin[1])} more min if needed.`;
+  } else if (lower.includes("rice:") && lower.includes("rest covered")) {
+    hint = "When the microwave timer ends, leave the rice covered for 5 min before fluffing.";
+  } else if ((lower.includes("spinach:") || lower.includes("vegetables:")) && lower.includes("stand 1 min")) {
+    hint = "Stir at the stated halfway point. After heating, leave it to stand for 1 min.";
+  } else if (lower.includes("oats:") && lower.includes("stand 1 min")) {
+    hint = "Stir halfway. Let the oats stand for 1 min after the timer.";
+  } else if (lower.includes("eggs:") && lower.includes("another")) {
+    // The egg step has two short microwave bursts. Use the first burst as the guided timer.
+    const first = t.match(/microwave\s+(\d+\s*min(?:\s*\d+\s*sec)?|\d+\s*sec)/i);
+    if (first) seconds = durationTextToSeconds(first[1]);
+    hint = "When this timer ends, stir the eggs, then follow the second microwave time shown in the instruction.";
+  } else if (lower.includes("pasta:") && rangeMin) {
+    hint = `Check at ${rangeMin[1]} min and continue up to ${rangeMin[2]} min if needed, or follow the packet time.`;
+  } else if (lower.includes("brown") && rangeMin) {
+    hint = `Start with ${rangeMin[1]} min and continue up to ${rangeMin[2]} min until fully browned/cooked as instructed.`;
+  } else if (lower.includes("simmer") && rangeMin) {
+    hint = `Start with ${rangeMin[1]} min and continue up to ${rangeMin[2]} min if needed.`;
+  } else if (lower.includes("toast") && rangeMin) {
+    hint = "Check the toast at the end of the timer and continue only if you want it darker.";
+  } else if (lower.includes("blend") && rangeSec) {
+    hint = "Blend longer only if needed for a smoother texture.";
+  }
+
+  return { seconds, hint };
+}
+
+function cookingStepTitle(text, index) {
+  const match = String(text || "").match(/^([^:]{2,30}):\s*/);
+  if (match) return match[1];
+  if (/combine|serve|mix.*serve|stir in/i.test(text)) return "Finish & serve";
+  if (/toast/i.test(text)) return "Toast";
+  if (/blend/i.test(text)) return "Blend";
+  return `Step ${index + 1}`;
+}
+
+function parallelHintFor(recipeId, index) {
+  const hints = {
+    "smart-goal-bowl": [
+      "While the carbohydrate cooks, season and prepare the protein.",
+      "While the protein cooks, heat the vegetables. Any timer keeps running when you move on.",
+      "Get the bowl and seasonings ready for assembly.",
+      "Everything should now be ready to combine.",
+    ],
+    "smart-quick-plate": ["While the bread toasts, assemble the cottage cheese and salad.", "Mix the salad while the toast finishes."],
+    "smart-breakfast-fit": ["While the fruit softens, measure the oats and yoghurt.", "Have the yoghurt ready while the oats cook.", "No more cooking needed."],
+    "chicken-spinach-rice": [
+      "While the rice microwaves, season the chicken and get the air fryer ready.",
+      "While the chicken air-fries, you can microwave the spinach and vegetables. Any timer you start here keeps running when you move to the next step.",
+      "The chicken/rice can keep progressing while you heat the spinach.",
+      "The chicken/rice can keep progressing while you heat the vegetables.",
+      "Everything should now be ready to assemble.",
+    ],
+    "turkey-rice-veg": [
+      "While the rice microwaves, season the turkey and get the air fryer ready.",
+      "While the turkey air-fries, microwave the vegetables. The turkey timer keeps running if you move on.",
+      "The turkey/rice can keep progressing while the vegetables heat.",
+      "Everything should now be ready to serve.",
+    ],
+    "spinach-bolognese": [
+      "While the pasta cooks, start browning the mince in a separate pan.",
+      "While the mince browns, keep an eye on the pasta and prepare the sauce ingredients.",
+      "While the sauce simmers, drain the pasta when ready.",
+      "Combine while everything is hot.",
+    ],
+    "warm-yoghurt-oats-fruit": [
+      "While the fruit softens, measure the oats, milk and yoghurt.",
+      "While the oats cook, have the yoghurt and fruit ready to stir in.",
+      "No more cooking needed.",
+    ],
+    "eggs-toast-banana": [
+      "You can put the bread in the toaster while the eggs cook.",
+      "While the toast cooks, get the banana and optional cheese ready.",
+      "No more cooking needed.",
+    ],
+    "cottage-toast-salad": [
+      "While the bread toasts, assemble the salad and cottage cheese.",
+      "The toast can finish while you build the salad.",
+      "No more cooking needed.",
+    ],
+    "thawed-fruit-yoghurt-shake": [
+      "While the fruit softens, measure the yoghurt and milk.",
+      "Serve as soon as it is blended.",
+    ],
+  };
+  return hints[recipeId]?.[index] || "";
+}
+
+function buildCookingPlan(resolved) {
+  return resolved.steps.map((text, index) => {
+    const timer = timerMetaForCookingStep(text);
+    return {
+      id: `${resolved.recipe.id}-${index}`,
+      title: cookingStepTitle(text, index),
+      text,
+      timerSeconds: timer.seconds,
+      timerHint: timer.hint,
+      parallelHint: parallelHintFor(resolved.recipe.id, index),
+    };
+  });
+}
+
+function stopCookingTimerInterval() {
+  if (cookingTimerInterval) clearInterval(cookingTimerInterval);
+  cookingTimerInterval = null;
+}
+
+function cookingTimerRemaining(timer) {
+  if (!timer) return 0;
+  if (timer.status === "running") return Math.max(0, Math.ceil((timer.endsAt - Date.now()) / 1000));
+  return Math.max(0, Number(timer.remaining) || 0);
+}
+
+function ensureCookingTimerInterval() {
+  if (cookingTimerInterval) return;
+  cookingTimerInterval = setInterval(() => {
+    if (!cookingModeState || !document.getElementById("cookingDialog")?.open) {
+      stopCookingTimerInterval();
+      return;
+    }
+    const plan = buildCookingPlan(cookingModeState.resolved);
+    const finished = [];
+    Object.entries(cookingModeState.timers || {}).forEach(([idx, timer]) => {
+      if (timer.status !== "running") return;
+      const remaining = cookingTimerRemaining(timer);
+      if (remaining <= 0) {
+        timer.status = "done";
+        timer.remaining = 0;
+        finished.push(plan[Number(idx)]?.title || "Cooking");
+      }
+    });
+    renderCookingMode();
+    finished.forEach((title) => showToast(`${title} timer finished.`));
+  }, 500);
+}
+
+function formatClock(seconds) {
+  const total = Math.max(0, Math.ceil(Number(seconds) || 0));
+  const mins = Math.floor(total / 60);
+  const secs = total % 60;
+  return `${String(mins).padStart(2, "0")}:${String(secs).padStart(2, "0")}`;
+}
+
+function startCookingMode(recipeId) {
+  refreshSmartRecipes();
+  const recipe = recipes.find((r) => r.id === recipeId);
+  if (!recipe) return;
+  const selections = activeMealContext?.recipeId === recipeId ? activeMealContext.selections : {};
+  const amounts = activeMealContext?.recipeId === recipeId ? activeMealContext.amounts : {};
+  const resolved = resolveMeal(recipe, selections, amounts);
+  const availability = availabilityForIngredients(resolved.ingredients);
+  if (!availability.complete) return showToast("Add the missing ingredients before starting cooking mode.");
+  cookingModeState = {
+    recipeId,
+    resolved,
+    index: 0,
+    timers: {},
+  };
+  const mealDialog = document.getElementById("mealDialog");
+  if (mealDialog.open) mealDialog.close();
+  renderCookingMode();
+  document.getElementById("cookingDialog").showModal();
+}
+
+function currentCookingStep() {
+  if (!cookingModeState) return null;
+  const plan = buildCookingPlan(cookingModeState.resolved);
+  return { plan, step: plan[cookingModeState.index] || null };
+}
+
+function renderCookingActiveTimers(plan) {
+  const wrap = document.getElementById("cookingActiveTimers");
+  if (!wrap || !cookingModeState) return;
+  const items = plan.map((step, index) => ({ step, index, timer: cookingModeState.timers[index] }))
+    .filter(({ timer }) => timer && (timer.status === "running" || timer.status === "paused" || timer.status === "done"));
+  if (!items.length) {
+    wrap.hidden = true;
+    wrap.innerHTML = "";
+    return;
+  }
+  wrap.hidden = false;
+  wrap.innerHTML = items.map(({ step, index, timer }) => {
+    const remaining = cookingTimerRemaining(timer);
+    const done = timer.status === "done";
+    return `<button class="active-timer-chip ${done ? "done" : ""}" type="button" data-jump-cooking-step="${index}">${escapeHTML(step.title)} · ${done ? "DONE" : formatClock(remaining)}</button>`;
+  }).join("");
+}
+
+function renderCookingMode() {
+  if (!cookingModeState) return;
+  const plan = buildCookingPlan(cookingModeState.resolved);
+  const index = Math.min(cookingModeState.index, plan.length);
+  const complete = index >= plan.length;
+  const progress = plan.length ? Math.round((Math.min(index, plan.length) / plan.length) * 100) : 100;
+  document.getElementById("cookingTitle").textContent = cookingModeState.resolved.recipe.name;
+  document.getElementById("cookingProgressBar").style.width = `${progress}%`;
+  document.getElementById("cookingStepLabel").textContent = complete ? "Cooking complete" : `Step ${index + 1} of ${plan.length}`;
+  document.getElementById("cookingStepCount").textContent = `${progress}% complete`;
+  renderCookingActiveTimers(plan);
+
+  const parallel = document.getElementById("cookingParallelNote");
+  const timerPanel = document.getElementById("cookingTimerPanel");
+  const prevBtn = document.getElementById("cookingPrevBtn");
+  const nextBtn = document.getElementById("cookingNextBtn");
+  const stepCard = document.querySelector(".cooking-step-card");
+
+  if (complete) {
+    parallel.hidden = true;
+    timerPanel.hidden = true;
+    document.getElementById("cookingStepEyebrow").textContent = "READY";
+    document.getElementById("cookingStepTitle").textContent = "Meal ready ✓";
+    document.getElementById("cookingStepText").textContent = "Check everything is safely cooked, then finish and log the meal. The exact ingredient amounts you selected will be deducted from your kitchen.";
+    prevBtn.disabled = plan.length === 0;
+    nextBtn.textContent = "Finish & log meal ✓";
+    return;
+  }
+
+  const step = plan[index];
+  document.getElementById("cookingStepEyebrow").textContent = `STEP ${index + 1}`;
+  document.getElementById("cookingStepTitle").textContent = step.title;
+  document.getElementById("cookingStepText").textContent = step.text;
+  parallel.hidden = !step.parallelHint;
+  parallel.innerHTML = step.parallelHint ? `<strong>While this runs:</strong> ${escapeHTML(step.parallelHint)}` : "";
+
+  const timer = cookingModeState.timers[index];
+  timerPanel.hidden = !step.timerSeconds;
+  if (step.timerSeconds) {
+    const remaining = timer ? cookingTimerRemaining(timer) : step.timerSeconds;
+    const display = document.getElementById("cookingTimerDisplay");
+    display.textContent = formatClock(remaining);
+    display.classList.toggle("done", timer?.status === "done");
+    document.getElementById("cookingTimerHint").textContent = step.timerHint || `Suggested timer: ${formatDuration(step.timerSeconds)}.`;
+    document.getElementById("cookingTimerStart").textContent = timer?.status === "paused" ? "Resume timer" : (timer?.status === "done" ? "Start again" : "Start timer");
+    document.getElementById("cookingTimerPause").disabled = timer?.status !== "running";
+  }
+  prevBtn.disabled = index === 0;
+  nextBtn.textContent = index === plan.length - 1 ? "Done — finish" : "Done — next step";
+}
+
+function startCurrentCookingTimer() {
+  const current = currentCookingStep();
+  if (!current?.step?.timerSeconds || !cookingModeState) return;
+  const index = cookingModeState.index;
+  let timer = cookingModeState.timers[index];
+  if (!timer || timer.status === "done") timer = { remaining: current.step.timerSeconds, status: "paused" };
+  const remaining = cookingTimerRemaining(timer) || current.step.timerSeconds;
+  timer.remaining = remaining;
+  timer.endsAt = Date.now() + remaining * 1000;
+  timer.status = "running";
+  cookingModeState.timers[index] = timer;
+  ensureCookingTimerInterval();
+  renderCookingMode();
+}
+
+function pauseCurrentCookingTimer() {
+  if (!cookingModeState) return;
+  const timer = cookingModeState.timers[cookingModeState.index];
+  if (!timer || timer.status !== "running") return;
+  timer.remaining = cookingTimerRemaining(timer);
+  timer.status = "paused";
+  renderCookingMode();
+}
+
+function resetCurrentCookingTimer() {
+  const current = currentCookingStep();
+  if (!current?.step?.timerSeconds || !cookingModeState) return;
+  cookingModeState.timers[cookingModeState.index] = { remaining: current.step.timerSeconds, status: "paused" };
+  renderCookingMode();
+}
+
+function closeCookingMode(returnToMeal = true) {
+  stopCookingTimerInterval();
+  const dialog = document.getElementById("cookingDialog");
+  if (dialog.open) dialog.close();
+  if (returnToMeal && activeMealContext) {
+    renderActiveMealDialog();
+    document.getElementById("mealDialog").showModal();
+  }
+  cookingModeState = null;
+}
+
+
+const smartRecipeIds = new Set(["smart-goal-bowl", "smart-quick-plate", "smart-breakfast-fit"]);
+let smartRecommendationCache = [];
+
+function recipeMinutes(recipe) {
+  const values = String(recipe?.time || "").match(/\d+/g);
+  return values?.length ? Math.max(...values.map(Number)) : 999;
+}
+
+function automaticMealType() {
+  const hour = new Date().getHours();
+  if (hour < 11) return "breakfast";
+  if (hour < 15) return "lunch";
+  if (hour < 21) return "dinner";
+  return "snack";
+}
+
+function smartPlannerOptions() {
+  const p = state.preferences || {};
+  const mealValue = document.getElementById("smartMealType")?.value || p.smartMealType || "auto";
+  return {
+    mealType: mealValue,
+    resolvedMealType: mealValue === "auto" ? automaticMealType() : mealValue,
+    timeLimit: Number(document.getElementById("smartTimeLimit")?.value ?? p.smartTimeLimit ?? 20),
+    appetite: document.getElementById("smartAppetite")?.value || p.smartAppetite || "normal",
+    priority: document.getElementById("smartPriority")?.value || p.smartPriority || "balanced",
+    onlyAvailable: document.getElementById("smartOnlyAvailable")?.checked ?? p.smartOnlyAvailable ?? true,
+  };
+}
+
+function capToStock(key, desired, unit, minimum = 0) {
+  const item = findInventory(key);
+  if (!item || item.unit !== unit || Number(item.qty) <= 0) return 0;
+  const capped = Math.min(Number(item.qty), desired);
+  return capped >= minimum ? capped : 0;
+}
+
+function inventoryChoice(keys, unit, minimum = 0) {
+  const priority = (item) => {
+    const label = itemStatus(item).label;
+    if (label === "Use today") return 3;
+    if (label === "Use soon") return 2;
+    return 0;
+  };
+  const candidates = keys.map((key, order) => ({ item: findInventory(key), order }))
+    .filter(({ item }) => item && item.unit === unit && Number(item.qty) >= minimum)
+    .sort((a, b) => priority(b.item) - priority(a.item) || a.order - b.order);
+  return candidates[0]?.item || null;
+}
+
+function recipeNutritionFromIngredients(ingredients) {
+  return ingredients.reduce((acc, ing) => {
+    const n = nutritionForAmount(ing.key, ing.unit, ing.qty);
+    acc.calories += n.calories;
+    acc.protein += n.protein;
+    return acc;
+  }, { calories: 0, protein: 0 });
+}
+
+function flavourStaples(profile = "warm") {
+  if (profile === "fresh") return [
+    { key: "salt", name: "Salt", amount: "1/8 tsp (optional)" },
+    { key: "black-pepper", name: "Black pepper", amount: "1/4 tsp" },
+    { key: "balsamic", name: "Balsamic / Modena vinaigrette", amount: "15 ml" },
+    { key: "dill", name: "Dill", amount: "1/4 tsp" },
+  ];
+  return [
+    { key: "salt", name: "Salt", amount: "1/8 tsp (optional)" },
+    { key: "black-pepper", name: "Black pepper", amount: "1/4 tsp" },
+    { key: "paprika", name: "Paprika", amount: "1 tsp" },
+    { key: "garlic", name: "Garlic / garlic granules", amount: "1/2 tsp" },
+    { key: "chilli", name: "Chilli flakes / chilli powder", amount: "1/4 tsp (optional)" },
+  ];
+}
+
+function buildSmartGoalBowl(options) {
+  const proteinItem = inventoryChoice(["chicken-breast", "turkey-breast", "beef-mince-5"], "g", 100);
+  const carbItem = inventoryChoice(["rice", "spaghetti"], "g", 40) || inventoryChoice(["wholemeal-bread"], "slice", 1);
+  const vegItem = inventoryChoice(["frozen-mixed-veg", "frozen-spinach"], "g", 75);
+  if (!proteinItem || !carbItem || !vegItem) return null;
+
+  const amounts = {
+    light: { protein: 140, carbG: 50, bread: 1, veg: 150 },
+    normal: { protein: 180, carbG: 70, bread: 2, veg: 180 },
+    hungry: { protein: 220, carbG: 90, bread: 3, veg: 220 },
+  }[options.appetite] || { protein: 180, carbG: 70, bread: 2, veg: 180 };
+  let proteinQty = capToStock(proteinItem.key, amounts.protein, "g", 100);
+  let carbQty = carbItem.unit === "g" ? capToStock(carbItem.key, amounts.carbG, "g", 40) : capToStock(carbItem.key, amounts.bread, "slice", 1);
+  let vegQty = capToStock(vegItem.key, amounts.veg, "g", 75);
+  if (!proteinQty || !carbQty || !vegQty) return null;
+
+  const targetCalories = smartCalorieTarget(options);
+  const currentNutrition = () => recipeNutritionFromIngredients([
+    { key: proteinItem.key, name: proteinItem.name, qty: proteinQty, unit: "g" },
+    { key: carbItem.key, name: carbItem.name, qty: carbQty, unit: carbItem.unit },
+    { key: vegItem.key, name: vegItem.name, qty: vegQty, unit: "g" },
+  ]);
+  let guard = 0;
+  while (currentNutrition().calories > targetCalories + 50 && guard < 30) {
+    guard += 1;
+    if (carbItem.unit === "g" && carbQty > 40) carbQty = Math.max(40, carbQty - 10);
+    else if (carbItem.unit === "slice" && carbQty > 1) carbQty -= 1;
+    else if (proteinQty > 120) proteinQty = Math.max(120, proteinQty - 10);
+    else if (vegQty > 100) vegQty = Math.max(100, vegQty - 20);
+    else break;
+  }
+
+  const proteinName = proteinItem.key === "chicken-breast" ? "Chicken" : proteinItem.key === "turkey-breast" ? "Turkey" : "Lean beef";
+  const carbName = carbItem.key === "rice" ? "rice" : carbItem.key === "spaghetti" ? "pasta" : "toast";
+  const ingredients = [
+    { key: proteinItem.key, name: proteinItem.name, qty: proteinQty, unit: "g" },
+    { key: carbItem.key, name: carbItem.name, qty: carbQty, unit: carbItem.unit },
+    { key: vegItem.key, name: vegItem.name, qty: vegQty, unit: "g" },
+  ];
+  const n = recipeNutritionFromIngredients(ingredients);
+  const meatMethod = proteinItem.key === "beef-mince-5" ? "Hob — exception" : "Air fryer";
+  const carbMethod = carbItem.key === "spaghetti" ? "Hob — exception" : carbItem.key === "wholemeal-bread" ? "Toaster" : "Microwave";
+  const steps = [];
+  if (carbItem.key === "rice") steps.push(`Rice: rinse ${formatQty(carbQty)} g dry rice, add ${Math.round(carbQty * 2)} ml water in a large microwave-safe bowl, cover loosely, microwave ${formatDuration(microwaveSecondsAtWatts(600))}, then rest covered for 5 min.`);
+  else if (carbItem.key === "spaghetti") steps.push(`Pasta: cook ${formatQty(carbQty)} g dry spaghetti for about 9–11 min, or follow the packet time; drain.`);
+  else steps.push(`Toast ${formatQty(carbQty)} slice${Number(carbQty) === 1 ? "" : "s"} for about 2–3 min.`);
+  if (proteinItem.key === "beef-mince-5") steps.push(`Beef: season ${formatQty(proteinQty)} g mince and cook on the hob for about 7–9 min, breaking it up, until fully cooked.`);
+  else steps.push(`${proteinName}: coat ${formatQty(proteinQty)} g with the measured seasoning and air-fry at 180°C for 15–18 min, turning halfway; cook fully through.`);
+  if (vegItem.key === "frozen-spinach") steps.push(`Spinach: microwave ${formatQty(vegQty)} g in a covered bowl with about ${Math.max(15, Math.round(vegQty / 100) * 15)} ml water for about ${formatDuration(microwaveSecondsAtWatts(Math.max(150, 210 * (vegQty / 100))))}, stirring halfway.`);
+  else steps.push(`Vegetables: microwave ${formatQty(vegQty)} g in a covered bowl with about ${Math.max(15, Math.round(vegQty / 75) * 15)} ml water for about ${formatDuration(microwaveSecondsAtWatts(Math.max(150, 240 * (vegQty / 150))))}, stirring halfway.`);
+  steps.push("Combine everything and serve.");
+  return {
+    id: "smart-goal-bowl",
+    source: "smart",
+    name: `Smart ${proteinName.toLowerCase()}, ${carbName} & veg bowl`,
+    type: ["lunch", "dinner"].includes(options.resolvedMealType) ? options.resolvedMealType : "dinner",
+    calories: Math.round(n.calories), protein: Math.round(n.protein * 10) / 10,
+    time: proteinItem.key === "beef-mince-5" || carbItem.key === "spaghetti" ? "25 min" : "20 min",
+    methods: [...new Set([meatMethod, carbMethod, "Microwave"])], ingredients, staples: flavourStaples("warm"), steps,
+  };
+}
+
+function buildSmartQuickPlate(options) {
+  const cottage = findInventory("cottage-cheese");
+  const bread = findInventory("wholemeal-bread");
+  const lettuce = findInventory("lettuce");
+  if (!cottage || cottage.unit !== "g" || cottage.qty < 120 || !lettuce || lettuce.unit !== "g" || lettuce.qty < 75) return null;
+  const amounts = { light: [150, 1, 100], normal: [200, 2, 150], hungry: [250, 3, 180] }[options.appetite] || [200, 2, 150];
+  const ingredients = [
+    { key: "cottage-cheese", name: cottage.name, qty: capToStock("cottage-cheese", amounts[0], "g", 120), unit: "g" },
+    { key: "lettuce", name: lettuce.name, qty: capToStock("lettuce", amounts[2], "g", 75), unit: "g" },
+  ];
+  if (bread && bread.unit === "slice" && bread.qty >= 1) ingredients.push({ key: "wholemeal-bread", name: bread.name, qty: capToStock("wholemeal-bread", amounts[1], "slice", 1), unit: "slice" });
+  const onion = inventoryChoice(["red-onion", "onion"], "count", 0.25);
+  if (onion) ingredients.push({ key: onion.key, name: onion.name, qty: Math.min(Number(onion.qty), 0.25), unit: "count" });
+  const n = recipeNutritionFromIngredients(ingredients);
+  return {
+    id: "smart-quick-plate", source: "smart", name: "Smart cottage cheese salad plate",
+    type: options.resolvedMealType === "snack" ? "snack" : "lunch",
+    calories: Math.round(n.calories), protein: Math.round(n.protein * 10) / 10, time: "5 min", methods: ["No cook", "Toaster"],
+    ingredients, staples: flavourStaples("fresh"),
+    steps: ["Toast the bread if using it.", "Put the cottage cheese, salad leaves and onion in a bowl.", "Add the measured seasoning and balsamic, toss, and serve."],
+  };
+}
+
+function buildSmartBreakfastFit(options) {
+  const yoghurt = findInventory("greek-yoghurt");
+  const oats = findInventory("oats");
+  const fruit = findInventory("frozen-fruit");
+  if (!yoghurt || yoghurt.unit !== "g" || yoghurt.qty < 120 || !oats || oats.unit !== "g" || oats.qty < 20) return null;
+  const amounts = { light: [150, 25, 75], normal: [200, 40, 100], hungry: [250, 55, 125] }[options.appetite] || [200, 40, 100];
+  const ingredients = [
+    { key: "greek-yoghurt", name: yoghurt.name, qty: capToStock("greek-yoghurt", amounts[0], "g", 120), unit: "g" },
+    { key: "oats", name: oats.name, qty: capToStock("oats", amounts[1], "g", 20), unit: "g" },
+  ];
+  if (fruit && fruit.unit === "g" && fruit.qty >= 50) ingredients.push({ key: "frozen-fruit", name: fruit.name, qty: capToStock("frozen-fruit", amounts[2], "g", 50), unit: "g" });
+  else {
+    const banana = findInventory("banana");
+    if (banana && banana.unit === "count" && banana.qty >= 0.5) ingredients.push({ key: "banana", name: banana.name, qty: options.appetite === "light" ? 0.5 : 1, unit: "count" });
+  }
+  const milk = findInventory("milk");
+  if (milk && milk.unit === "ml" && milk.qty >= 50) ingredients.push({ key: "milk", name: milk.name, qty: Math.min(Number(milk.qty), options.appetite === "hungry" ? 150 : 100), unit: "ml" });
+  const n = recipeNutritionFromIngredients(ingredients);
+  return {
+    id: "smart-breakfast-fit", source: "smart", name: "Smart warm protein breakfast bowl", type: "breakfast",
+    calories: Math.round(n.calories), protein: Math.round(n.protein * 10) / 10, time: "6 min", methods: ["Microwave"], ingredients, staples: [],
+    steps: ["Thaw frozen fruit for 20–40 sec if using it.", `Microwave the oats with the milk (or a splash of water) for ${formatDuration(microwaveSecondsAtWatts(120))}, stirring halfway; stand 1 min.`, "Stir in the yoghurt and fruit/banana, then serve."],
+  };
+}
+
+function refreshSmartRecipes() {
+  for (let i = recipes.length - 1; i >= 0; i -= 1) {
+    if (recipes[i].source === "smart" || smartRecipeIds.has(recipes[i].id)) recipes.splice(i, 1);
+  }
+  const options = smartPlannerOptions();
+  const generated = [buildSmartGoalBowl(options), buildSmartQuickPlate(options), buildSmartBreakfastFit(options)].filter(Boolean);
+  recipes.push(...generated);
+}
+
+function smartCalorieTarget(options) {
+  const base = { light: 340, normal: 500, hungry: 650 }[options.appetite] || 500;
+  const remaining = remainingCalories();
+  return remaining > 0 ? Math.min(base, Math.max(250, remaining)) : base;
+}
+
+function appetiteScale(options) {
+  return { light: 0.75, normal: 1, hungry: 1.25 }[options.appetite] || 1;
+}
+
+function quantiseRecommendationQty(req, value, appetite) {
+  let qty = Number(value);
+  if (!Number.isFinite(qty) || qty <= 0) return req.qty;
+  if (req.unit === "g" || req.unit === "ml") return Math.max(10, Math.round(qty / 5) * 5);
+  if (req.unit === "slice") return Math.max(0.5, Math.round(qty * 2) / 2);
+  if (req.unit === "count") {
+    if (req.key === "eggs") {
+      if (appetite === "light") return Math.max(1, Math.floor(qty));
+      if (appetite === "hungry") return Math.max(1, Math.ceil(qty));
+      return Math.max(1, Math.round(qty));
+    }
+    const step = ["banana", "red-onion", "onion"].includes(req.key) ? 0.25 : 0.5;
+    return Math.max(step, Math.round(qty / step) * step);
+  }
+  return qty;
+}
+
+function appetiteAmountOverrides(recipe, options) {
+  if (recipe.source === "smart") return {};
+  const scale = appetiteScale(options);
+  if (scale === 1) return {};
+  const amounts = {};
+  recipe.ingredients.forEach((req) => {
+    amounts[req.key] = quantiseRecommendationQty(req, Number(req.qty) * scale, options.appetite);
+  });
+  return amounts;
+}
+
+function activeHistoryToday() {
+  return state.history.filter((entry) => historyLocalDate(entry.date) === todayISO() && entry.status !== "undone");
+}
+
+function repetitionPenalty(recipe, ingredients, urgencyBoost = 0) {
+  const recent = activeHistoryToday();
+  if (!recent.length) return 0;
+  const keys = new Set((ingredients || []).map((x) => x.key));
+  let penalty = 0;
+  recent.forEach((entry) => {
+    if (entry.recipeId === recipe.id || String(entry.name).toLowerCase() === String(recipe.name).toLowerCase()) penalty += 28;
+    const used = entry.ingredientDetails || entry.perServingDeductions || [];
+    if (used.length && keys.size) {
+      const overlap = used.filter((x) => keys.has(x.key)).length;
+      const ratio = overlap / Math.max(1, Math.min(used.length, keys.size));
+      if (ratio >= 0.75) penalty += 10;
+      else if (ratio >= 0.5) penalty += 5;
+    }
+  });
+  return Math.max(0, penalty - urgencyBoost * 6);
+}
+
+function appetiteFitBonus(calories, options) {
+  const target = smartCalorieTarget(options);
+  const difference = Math.abs(Number(calories) - target);
+  const appetiteBand = {
+    light: [250, 420],
+    normal: [380, 570],
+    hungry: [500, 750],
+  }[options.appetite] || [350, 600];
+  let bonus = Math.max(-15, 28 - difference / 10);
+  if (Number(calories) >= appetiteBand[0] && Number(calories) <= appetiteBand[1]) bonus += 14;
+  else bonus -= 12;
+  return bonus;
+}
+
+function recommendationCandidate(recipe, options) {
+  const amounts = appetiteAmountOverrides(recipe, options);
+  const resolved = resolveMeal(recipe, {}, amounts);
+  const availability = availabilityForIngredients(resolved.ingredients);
+  const mins = recipeMinutes(recipe);
+  const proteinNeed = Math.max(15, Math.min(50, remainingProtein() || 25));
+  let score = availability.percent * 0.55;
+  score += appetiteFitBonus(resolved.calories, options);
+  score += Math.min(22, (Number(resolved.protein) / proteinNeed) * 17);
+  score += availability.expiringBoost * 5;
+  score += applianceScore(recipe) * 2;
+  if (recipe.source === "smart") score += 5;
+  if (options.resolvedMealType !== "all" && recipe.type === options.resolvedMealType) score += 15;
+  else if (options.resolvedMealType !== "all") score -= 10;
+  if (options.timeLimit > 0) score += mins <= options.timeLimit ? 9 : -25;
+  if (remainingCalories() > 0 && resolved.calories > remainingCalories() + 100) score -= 30;
+  if (options.priority === "protein") score += Number(resolved.protein) * 0.4;
+  if (options.priority === "use-soon") score += availability.expiringBoost * 14;
+  if (options.priority === "quick") score += Math.max(0, 24 - mins * 1.5);
+  if (options.onlyAvailable && !availability.complete) score -= 120;
+  score -= repetitionPenalty(recipe, resolved.ingredients, availability.expiringBoost);
+  return { recipe, resolved, amounts, availability, score, mins };
+}
+
+function recipeFitScore(recipe, options = smartPlannerOptions()) {
+  return recommendationCandidate(recipe, options).score;
+}
+
+function smartReasons(recipe, availability, options) {
+  const reasons = [];
+  if (recipe.source === "smart") reasons.push("Built from your kitchen");
+  if (availability.complete) reasons.push("Everything available");
+  if (availability.expiringBoost > 0) reasons.push("Uses food to use soon");
+  const proteinNeed = Math.max(15, Math.min(40, remainingProtein() || 25));
+  if (Number(recipe.protein) >= proteinNeed) reasons.push("Strong protein match");
+  if (remainingCalories() > 0 && Number(recipe.calories) <= remainingCalories() + 50) reasons.push("Fits today's calories");
+  if (recipeMinutes(recipe) <= 10) reasons.push("Very quick");
+  else if (options.timeLimit && recipeMinutes(recipe) <= options.timeLimit) reasons.push(`Within ${options.timeLimit} min`);
+  return reasons.slice(0, 4);
+}
+
+function smartRecommendationList() {
+  refreshSmartRecipes();
+  const options = smartPlannerOptions();
+  const list = recipes
+    .map((recipe) => recommendationCandidate(recipe, options))
+    .filter((candidate) => {
+      const { recipe, availability, mins } = candidate;
+      if (options.resolvedMealType !== "all" && recipe.type !== options.resolvedMealType) return false;
+      if (options.timeLimit > 0 && mins > options.timeLimit) return false;
+      if (options.onlyAvailable && !availability.complete) return false;
+      return true;
+    })
+    .sort((a, b) => b.score - a.score);
+  smartRecommendationCache = list;
+  return list;
+}
+
+function smartUseSoonItems() {
+  return state.inventory.filter((item) => !item.staple && Number(item.qty) > 0 && ["Use soon", "Use today"].includes(itemStatus(item).label));
+}
+
+function mealProteinFamily(candidate) {
+  const keys = new Set((candidate?.resolved?.ingredients || []).map((x) => x.key));
+  const ordered = [
+    ["chicken", ["chicken-breast"]],
+    ["turkey", ["turkey-breast"]],
+    ["beef", ["beef-mince-5"]],
+    ["eggs", ["eggs"]],
+    ["cottage-cheese", ["cottage-cheese"]],
+    ["yoghurt", ["greek-yoghurt"]],
+  ];
+  for (const [family, familyKeys] of ordered) {
+    if (familyKeys.some((key) => keys.has(key))) return family;
+  }
+  return `recipe:${candidate?.recipe?.id || "other"}`;
+}
+
+function smartCandidateReasons(candidate, options, meta = {}) {
+  const { recipe, resolved, availability, mins } = candidate;
+  const reasons = [];
+  // When speed is the chosen priority, make that rationale impossible to miss.
+  if (options.priority === "quick" && meta.fastestMinutes === mins) reasons.push(`Fastest suitable option: ${mins} min`);
+  else if (meta.role === "quick") reasons.push(`Quick alternative: ${mins} min`);
+  if (meta.diverseFromBest) reasons.push("Different main protein");
+  if (recipe.source === "smart") reasons.push("Built from your kitchen");
+  if (availability.complete) reasons.push("Everything available");
+  if (availability.expiringBoost > 0) {
+    const names = availability.details
+      .filter((d) => d.item && ["Use soon", "Use today"].includes(itemStatus(d.item).label))
+      .map((d) => d.item.name)
+      .slice(0, 2);
+    reasons.push(names.length ? `${names.join(" + ")} need using soon` : "Uses food to use soon");
+  }
+  const proteinNeed = Math.max(15, Math.min(50, remainingProtein() || 25));
+  if (Number(resolved.protein) >= proteinNeed * 0.8) reasons.push(`${formatQty(resolved.protein)} g toward today's protein`);
+  if (remainingCalories() > 0 && Number(resolved.calories) <= remainingCalories() + 50) reasons.push("Fits today's calories");
+  if (!reasons.some((reason) => reason.includes("min")) && mins <= 10) reasons.push(`Ready in ${mins} min`);
+  if (repetitionPenalty(recipe, resolved.ingredients, availability.expiringBoost) > 0) reasons.push("Similar to something eaten today");
+  return [...new Set(reasons)].slice(0, 4);
+}
+
+function recommendationLabels(list) {
+  if (!list.length) return [];
+  const selected = [];
+  const best = list[0];
+  const bestFamily = mealProteinFamily(best);
+  selected.push({ label: "BEST MATCH", role: "best", candidate: best, diverseFromBest: false });
+
+  const unused = () => {
+    const usedIds = new Set(selected.map((x) => x.candidate.recipe.id));
+    return list.filter((x) => !usedIds.has(x.recipe.id));
+  };
+
+  // A useful alternative should not simply be another cottage-cheese (or other same-protein) variation.
+  const quickPool = unused()
+    .filter((x) => mealProteinFamily(x) !== bestFamily)
+    .sort((a, b) => a.mins - b.mins || b.score - a.score);
+  const quickAlternative = quickPool[0] || unused().sort((a, b) => a.mins - b.mins || b.score - a.score)[0];
+  if (quickAlternative) {
+    selected.push({
+      label: "QUICK ALTERNATIVE",
+      role: "quick",
+      candidate: quickAlternative,
+      diverseFromBest: mealProteinFamily(quickAlternative) !== bestFamily,
+    });
+  }
+
+  const usedFamilies = new Set(selected.map((x) => mealProteinFamily(x.candidate)));
+  const different = unused().find((x) => !usedFamilies.has(mealProteinFamily(x)))
+    || unused().find((x) => mealProteinFamily(x) !== bestFamily)
+    || unused()[0];
+  if (different) {
+    selected.push({
+      label: "DIFFERENT OPTION",
+      role: "different",
+      candidate: different,
+      diverseFromBest: mealProteinFamily(different) !== bestFamily,
+    });
+  }
+
+  return selected.slice(0, 3);
+}
+
+function renderSmartRecommendation() {
+  const wrap = document.getElementById("smartRecommendation");
+  if (!wrap) return;
+  const options = smartPlannerOptions();
+  const list = smartRecommendationList();
+  if (!list.length) {
+    wrap.innerHTML = `<div class="empty-state">No meal currently matches all those choices. Try more time, another meal type, or allow meals with missing ingredients.</div>`;
+    return;
+  }
+  const fastestMinutes = Math.min(...list.map((x) => x.mins));
+  const useSoon = smartUseSoonItems();
+  const priorityNote = options.priority === "use-soon" && !useSoon.length
+    ? `<div class="smart-priority-note"><strong>No ingredients currently need using soon.</strong> I selected the strongest overall matches instead.</div>`
+    : "";
+  const selected = recommendationLabels(list);
+  const currentCalories = remainingCalories();
+  const currentProtein = remainingProtein();
+  wrap.innerHTML = `${priorityNote}<div class="smart-recommendation-list">${selected.map(({ label, candidate, role, diverseFromBest }) => {
+    const index = smartRecommendationCache.indexOf(candidate);
+    const reasons = smartCandidateReasons(candidate, options, { fastestMinutes, role, diverseFromBest });
+    const afterCalories = Math.max(0, Math.round(currentCalories - candidate.resolved.calories));
+    const afterProtein = Math.max(0, Math.round((currentProtein - candidate.resolved.protein) * 10) / 10);
+    const appetiteLabel = { light: "Light portion", normal: "Normal portion", hungry: "Hungry portion" }[options.appetite] || "Suggested portion";
+    return `<article class="smart-recommendation-card smart-${role}">
+      <div>
+        <p class="eyebrow">${label}</p>
+        <h3>${escapeHTML(candidate.recipe.name)}</h3>
+        <p class="smart-fit-note"><strong>Today:</strong> ${currentCalories.toLocaleString()} kcal remaining · ${Math.round(currentProtein)} g protein remaining</p>
+        <div class="smart-recommendation-meta"><span><strong>${candidate.resolved.calories}</strong> kcal</span><span><strong>${formatQty(candidate.resolved.protein)} g</strong> protein</span><span>${candidate.mins} min</span><span>${appetiteLabel}</span></div>
+        <p class="smart-after-note">After this meal: about <strong>${afterCalories.toLocaleString()} kcal</strong> and <strong>${formatQty(afterProtein)} g protein</strong> remaining.</p>
+        <div class="smart-why">${reasons.map((r) => `<span class="smart-reason">${escapeHTML(r)}</span>`).join("")}</div>
+      </div>
+      <button class="btn btn-primary" data-smart-rank="${index}" type="button">View suggestion</button>
+    </article>`;
+  }).join("")}</div>`;
+}
+
+function renderSmartPlannerControls() {
+  const p = state.preferences || {};
+  const values = [
+    ["smartMealType", p.smartMealType || "auto"],
+    ["smartTimeLimit", String(p.smartTimeLimit ?? 20)],
+    ["smartAppetite", p.smartAppetite || "normal"],
+    ["smartPriority", p.smartPriority || "balanced"],
+  ];
+  values.forEach(([id, value]) => { const el = document.getElementById(id); if (el && document.activeElement !== el) el.value = value; });
+  const available = document.getElementById("smartOnlyAvailable");
+  if (available && document.activeElement !== available) available.checked = p.smartOnlyAvailable ?? true;
+}
+
+function openSmartRecommendation(index) {
+  const candidate = smartRecommendationCache[Number(index)];
+  if (!candidate) return;
+  const recipe = recipes.find((r) => r.id === candidate.recipe.id);
+  if (!recipe) return;
+  activeMealContext = { recipeId: recipe.id, selections: {}, amounts: { ...candidate.amounts } };
+  renderActiveMealDialog();
+  document.getElementById("mealDialog").showModal();
+}
+
+function applianceScore(recipe) {
+  let score = 0;
+  const text = recipe.methods.join(" ").toLowerCase();
+  if (state.preferences.airFryer && text.includes("air fryer")) score += 2;
+  if (state.preferences.microwave && text.includes("microwave")) score += 2;
+  if (state.preferences.hobException && text.includes("hob")) score -= 1;
+  if (state.preferences.ovenException && text.includes("oven")) score -= 1;
+  return score;
+}
+
+function remainingCalories() {
+  return Math.max(0, state.goals.calories - state.daily.calories);
+}
+
+function remainingProtein() {
+  return Math.max(0, state.goals.protein - state.daily.protein);
+}
+
+function renderAll() {
+  if (!state.daily || state.daily.date !== todayISO()) {
+    state.daily = { date: todayISO(), calories: 0, protein: 0 };
+    saveState();
+  }
+  renderSummary();
+  renderSmartPlannerControls();
+  renderSmartRecommendation();
+  renderMeals();
+  renderToday();
+  renderInventory();
+  renderShopping();
+  renderSettings();
+}
+
+function renderSummary() {
+  document.getElementById("caloriesRemaining").textContent = remainingCalories().toLocaleString();
+  document.getElementById("proteinRemaining").textContent = `${Math.round(remainingProtein())} g`;
+  document.getElementById("caloriesEaten").textContent = Math.round(state.daily.calories).toLocaleString();
+  document.getElementById("proteinEaten").textContent = Math.round(state.daily.protein);
+  document.getElementById("calorieTarget").textContent = state.goals.calories.toLocaleString();
+  document.getElementById("proteinTarget").textContent = state.goals.protein;
+  document.getElementById("inventoryCount").textContent = state.inventory.filter((i) => i.qty > 0).length;
+  document.getElementById("stapleCount").textContent = state.inventory.filter((i) => i.staple && i.qty > 0).length;
+  document.getElementById("useSoonCount").textContent = state.inventory.filter((i) => ["Use soon", "Use today"].includes(itemStatus(i).label)).length;
+}
+
+function renderToday() {
+  const container = document.getElementById("todayMealList");
+  const undoBtn = document.getElementById("undoLastMealBtn");
+  const showUndone = document.getElementById("showUndoneMeals")?.checked ?? false;
+  if (!container || !undoBtn) return;
+  const allToday = state.history.filter((entry) => historyLocalDate(entry.date) === todayISO());
+  const activeEntries = allToday.filter((entry) => entry.status !== "undone");
+  const todaysEntries = showUndone ? allToday : activeEntries;
+  undoBtn.disabled = activeEntries.length === 0;
+  if (!todaysEntries.length) {
+    container.innerHTML = allToday.length
+      ? `<div class="empty-state">No active meals are logged. Turn on <strong>Show undone</strong> if you want to see reverted entries.</div>`
+      : `<div class="empty-state">Nothing logged today yet. Cook a meal and it will appear here automatically.</div>`;
+    return;
+  }
+  container.innerHTML = todaysEntries.map((entry) => {
+    const recipe = recipes.find((r) => r.id === entry.recipeId);
+    const mealType = recipe?.type || entry.type || "meal";
+    const time = entry.date ? new Date(entry.date).toLocaleTimeString([], { hour: "2-digit", minute: "2-digit" }) : "";
+    const status = entry.status === "undone" ? "undone" : "active";
+    const substitutionText = Object.keys(entry.substitutions || {}).length ? `<div class="substitute-note">Made with ingredient substitution${Object.keys(entry.substitutions).length === 1 ? "" : "s"}.</div>` : "";
+    const actualIngredients = (entry.ingredientDetails?.length ? entry.ingredientDetails : (entry.perServingDeductions || []).map((x) => ({ ...x, qty: Number(x.qty) * Number(entry.servings || 1) })));
+    const amountDetails = actualIngredients.length ? `<details class="actual-ingredients"><summary>Amounts used</summary><ul>${actualIngredients.map((x) => `<li>${escapeHTML(x.name)} — <strong>${formatQty(x.qty)} ${escapeHTML(x.unit)}</strong></li>`).join("")}</ul></details>` : "";
+    return `
+      <article class="today-card ${status === "undone" ? "undone" : ""}">
+        <div>
+          <p class="eyebrow">${escapeHTML(mealType)} · ${escapeHTML(time)}</p>
+          <h3>${escapeHTML(entry.name)} <span class="history-status ${status}">${status === "undone" ? "UNDONE" : "LOGGED"}</span></h3>
+          <div class="today-meta">
+            <span><strong>${Math.round(entry.calories)}</strong> kcal</span>
+            <span><strong>${formatQty(entry.protein)} g</strong> protein</span>
+          </div>
+          ${substitutionText}
+          ${amountDetails}
+        </div>
+        <div class="today-actions">
+          ${status === "active" ? `<button class="btn btn-small btn-secondary" data-history-edit="${entry.id}" type="button">Edit amounts</button><button class="btn btn-small btn-ghost" data-history-undo="${entry.id}" type="button">Undo</button>` : ""}
+          <button class="btn btn-small btn-ghost" data-history-delete="${entry.id}" type="button">Delete</button>
+        </div>
+      </article>`;
+  }).join("");
+}
+
+function renderMeals() {
+  refreshSmartRecipes();
+  const smartOptions = smartPlannerOptions();
+  const typeFilter = document.getElementById("mealTypeFilter").value;
+  const availabilityFilter = document.getElementById("availabilityFilter").value;
+  const list = recipes
+    .map((recipe) => ({ recipe, availability: availabilityFor(recipe), score: recipeFitScore(recipe, smartOptions) }))
+    .filter(({ recipe, availability }) => (typeFilter === "all" || recipe.type === typeFilter) && (availabilityFilter !== "complete" || availability.complete))
+    .sort((a, b) => b.score - a.score);
+
+  const container = document.getElementById("mealCards");
+  if (!list.length) {
+    container.innerHTML = `<div class="empty-state">No meals match those filters yet. Add more ingredients or show all meals.</div>`;
+    return;
+  }
+  container.innerHTML = list.map(({ recipe, availability }) => {
+    const missing = availability.details.filter((d) => !d.enough).length;
+    const smartBadge = recipe.source === "smart" ? `<span class="badge smart">Smart pantry build</span>` : "";
+    const reasons = smartReasons(recipe, availability, smartOptions);
+    const methodBadges = recipe.methods.map((m) => `<span class="badge">${escapeHTML(m)}</span>`).join("");
+    const availabilityBadge = availability.complete
+      ? `<span class="badge good">Everything available</span>`
+      : `<span class="badge warn">Missing ${missing} ingredient${missing === 1 ? "" : "s"}</span>`;
+    const stapleInfo = stapleAvailability(recipe);
+    const stapleMissing = stapleInfo.filter((x) => !x.inStock).length;
+    const stapleBadge = recipe.staples?.length
+      ? (stapleMissing ? `<span class="badge warn">${stapleMissing} pantry staple${stapleMissing === 1 ? "" : "s"} missing</span>` : `<span class="badge good">Pantry staples ready</span>`)
+      : "";
+    return `
+      <article class="meal-card ${recipe.source === "smart" ? "smart-build" : ""}">
+        <div class="meal-card-top">
+          <div>
+            <p class="eyebrow">${escapeHTML(recipe.type)}</p>
+            <h3>${escapeHTML(recipe.name)}</h3>
+            <div class="badge-row">${smartBadge}${availabilityBadge}${stapleBadge}${methodBadges}</div>
+          </div>
+          <div class="match-ring" style="--match:${availability.percent}%"><strong>${availability.percent}%</strong></div>
+        </div>
+        <div class="macro-row"><span><strong>${recipe.calories}</strong> kcal</span><span><strong>${recipe.protein} g</strong> protein</span><span>${escapeHTML(recipe.time)}</span></div>
+        ${reasons.length ? `<div class="smart-why">${reasons.slice(0, 3).map((r) => `<span class="smart-reason">${escapeHTML(r)}</span>`).join("")}</div>` : ""}
+        <div class="card-actions">
+          <button class="btn btn-primary" data-view-meal="${recipe.id}" type="button">View meal</button>
+          ${!availability.complete ? `<button class="btn btn-secondary" data-add-missing="${recipe.id}" type="button">Add missing to shopping</button>` : ""}
+        </div>
+      </article>`;
+  }).join("");
+}
+
+function renderInventory() {
+  const q = document.getElementById("inventorySearch").value.trim().toLowerCase();
+  const loc = document.getElementById("locationFilter").value;
+  const type = document.getElementById("inventoryTypeFilter").value;
+  const tbody = document.getElementById("inventoryTableBody");
+  const items = state.inventory
+    .filter((item) => (!q || item.name.toLowerCase().includes(q)) && (loc === "all" || item.location === loc) && (type === "all" || (type === "staples" ? item.staple : !item.staple)))
+    .sort((a, b) => {
+      const priority = (item) => item.freshness === "today" ? -2 : item.freshness === "soon" ? -1 : 0;
+      const ap = priority(a); const bp = priority(b);
+      if (ap !== bp) return ap - bp;
+      const ad = daysUntil(a.expiry); const bd = daysUntil(b.expiry);
+      return (ad ?? 9999) - (bd ?? 9999) || a.name.localeCompare(b.name);
+    });
+  if (!items.length) {
+    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">No ingredients found.</div></td></tr>`;
+    return;
+  }
+  tbody.innerHTML = items.map((item) => {
+    const status = itemStatus(item);
+    const step = item.unit === "count" || item.unit === "slice" || item.unit === "pack" ? 1 : item.unit === "ml" ? 50 : 50;
+    const amountControl = item.staple
+      ? `<button class="btn btn-small ${item.qty > 0 ? "btn-secondary" : "btn-primary"}" data-toggle-staple="${item.id}" type="button">${item.qty > 0 ? "In stock ✓" : "Mark in stock"}</button>`
+      : `<div class="qty-controls"><button data-adjust="${item.id}" data-delta="-${step}" aria-label="Reduce ${escapeHTML(item.name)}">−</button><span>${formatQty(item.qty)} ${escapeHTML(item.unit)}</span><button data-adjust="${item.id}" data-delta="${step}" aria-label="Increase ${escapeHTML(item.name)}">+</button></div>`;
+    return `
+      <tr>
+        <td><strong>${escapeHTML(item.name)}</strong>${item.staple ? `<br><small>pantry staple</small>` : (item.approx ? `<br><small>quantity estimate</small>` : "")}</td>
+        <td>${amountControl}</td>
+        <td>${capitalise(item.location)}</td>
+        <td>${item.freshness === "today" ? "Use today" : item.freshness === "soon" ? "Use soon" : item.freshness === "fresh" ? "Fresh" : (item.expiry || "—")}</td>
+        <td><span class="status-pill ${status.cls}">${status.label}</span></td>
+        <td><div class="row-actions"><button data-edit="${item.id}">Edit</button><button data-delete="${item.id}">Delete</button></div></td>
+      </tr>`;
+  }).join("");
+}
+
+function renderShopping() {
+  const container = document.getElementById("shoppingList");
+  if (!state.shopping.length) {
+    container.innerHTML = `<div class="empty-state"><strong>Your shopping list is empty.</strong><br>Add missing ingredients from a meal card.</div>`;
+    return;
+  }
+  container.innerHTML = state.shopping.map((item) => `
+    <div class="shopping-item">
+      <div><strong>${escapeHTML(item.name)}</strong><small>${item.unit === "stock" ? "1 pantry item" : `${formatQty(item.qty)} ${escapeHTML(item.unit)}`} · ${escapeHTML(item.reason || "Added manually")}</small></div>
+      <button class="btn btn-primary btn-small" data-bought="${item.id}" type="button">Bought → kitchen</button>
+      <button class="btn btn-ghost btn-small" data-remove-shopping="${item.id}" type="button">Remove</button>
+    </div>`).join("");
+}
+
+function renderSettings() {
+  document.getElementById("settingsCalories").value = state.goals.calories;
+  document.getElementById("settingsProtein").value = state.goals.protein;
+  document.getElementById("prefAirFryer").checked = state.preferences.airFryer;
+  document.getElementById("prefMicrowave").checked = state.preferences.microwave;
+  document.getElementById("microwaveWatts").value = String(state.preferences.microwaveWatts || 800);
+  document.getElementById("prefHobException").checked = state.preferences.hobException;
+  document.getElementById("prefOvenException").checked = state.preferences.ovenException;
+  document.getElementById("autoDeduct").checked = state.preferences.autoDeduct;
+  document.getElementById("autoLowStock").checked = state.preferences.autoLowStock;
+}
+
+
+function openPurchaseDialog() {
+  const select = document.getElementById("purchaseIngredient");
+  const current = state.inventory
+    .filter((item) => !item.staple)
+    .sort((a, b) => a.name.localeCompare(b.name));
+  select.innerHTML = `<option value="__new__">+ New ingredient</option>` + current
+    .map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name)} — currently ${formatQty(item.qty)} ${escapeHTML(item.unit)}</option>`)
+    .join("");
+
+  // Make chicken the convenient first suggestion when it already exists.
+  const chicken = current.find((item) => item.key === "chicken-breast");
+  select.value = chicken?.id || "__new__";
+  document.getElementById("purchaseNewName").value = chicken ? "" : "Chicken breast";
+  document.getElementById("purchasePackSize").value = 500;
+  document.getElementById("purchasePacks").value = 1;
+  document.getElementById("purchaseUnit").value = chicken?.unit || "g";
+  document.getElementById("purchaseLocation").value = chicken?.location || "fridge";
+  document.getElementById("purchaseExpiry").value = "";
+  syncPurchaseForm();
+  updatePurchaseTotal();
+  document.getElementById("purchaseDialog").showModal();
+}
+
+function syncPurchaseForm() {
+  const id = document.getElementById("purchaseIngredient").value;
+  const isNew = id === "__new__";
+  document.getElementById("purchaseNewNameWrap").hidden = !isNew;
+  const item = state.inventory.find((x) => x.id === id);
+  if (item) {
+    document.getElementById("purchaseUnit").value = item.unit;
+    document.getElementById("purchaseLocation").value = item.location;
+  }
+  updatePurchaseTotal();
+}
+
+function updatePurchaseTotal() {
+  const size = Number(document.getElementById("purchasePackSize").value) || 0;
+  const packs = Number(document.getElementById("purchasePacks").value) || 0;
+  const unit = document.getElementById("purchaseUnit").value;
+  document.getElementById("purchaseTotal").textContent = `${formatQty(size * packs)} ${unit}`;
+}
+
+function savePurchaseFromForm() {
+  const selectedId = document.getElementById("purchaseIngredient").value;
+  const size = Number(document.getElementById("purchasePackSize").value);
+  const packs = Number(document.getElementById("purchasePacks").value);
+  const unit = document.getElementById("purchaseUnit").value;
+  const location = document.getElementById("purchaseLocation").value;
+  const expiry = document.getElementById("purchaseExpiry").value;
+  const total = size * packs;
+  if (!Number.isFinite(total) || total <= 0) return false;
+
+  let item = state.inventory.find((x) => x.id === selectedId);
+  let name;
+  if (selectedId === "__new__") {
+    name = document.getElementById("purchaseNewName").value.trim();
+    if (!name) {
+      showToast("Enter the ingredient name first.");
+      return false;
+    }
+    const key = normaliseKey(name);
+    item = state.inventory.find((x) => !x.staple && x.key === key && x.unit === unit);
+    if (!item) {
+      item = {
+        id: uid(), key, name, qty: 0, unit, location, expiry: "", freshness: "auto", approx: false,
+        lowThreshold: unit === "count" || unit === "slice" ? 2 : 100, staple: false,
+      };
+      state.inventory.push(item);
+    }
+  } else if (!item) {
+    return false;
+  }
+
+  name = item.name;
+  if (item.unit !== unit) {
+    showToast(`Unit mismatch: ${item.name} is stored in ${item.unit}. Edit the ingredient first if you want to change units.`);
+    return false;
+  }
+  item.qty += total;
+  item.location = location;
+  if (expiry) item.expiry = expiry;
+  item.approx = false;
+
+  // Remove matching low-stock shopping entries because this purchase has replenished it.
+  state.shopping = state.shopping.filter((s) => !(s.key === item.key && s.unit === item.unit));
+  saveState();
+  renderAll();
+  showToast(`${formatQty(total)} ${unit} of ${name} added. You now have ${formatQty(item.qty)} ${unit}.`);
+  return true;
+}
+
+function openIngredientDialog(item = null) {
+  document.getElementById("ingredientDialogTitle").textContent = item ? "Edit ingredient" : "Add ingredient";
+  document.getElementById("ingredientId").value = item?.id || "";
+  document.getElementById("ingredientName").value = item?.name || "";
+  document.getElementById("ingredientQty").value = item?.qty ?? "";
+  document.getElementById("ingredientUnit").value = item?.unit || "g";
+  document.getElementById("ingredientLocation").value = item?.location || "fridge";
+  document.getElementById("ingredientExpiry").value = item?.expiry || "";
+  document.getElementById("ingredientFreshness").value = item?.freshness || "auto";
+  document.getElementById("ingredientStaple").checked = item?.staple ?? false;
+  document.getElementById("ingredientApprox").checked = item?.approx ?? false;
+  syncStapleForm();
+  document.getElementById("ingredientDialog").showModal();
+}
+
+function syncStapleForm() {
+  const staple = document.getElementById("ingredientStaple").checked;
+  const qtyEl = document.getElementById("ingredientQty");
+  const unitEl = document.getElementById("ingredientUnit");
+  const locationEl = document.getElementById("ingredientLocation");
+  if (staple) {
+    if (!qtyEl.value || Number(qtyEl.value) <= 0) qtyEl.value = 1;
+    unitEl.value = "stock";
+    locationEl.value = "cupboard";
+    qtyEl.disabled = true; unitEl.disabled = true;
+  } else {
+    qtyEl.disabled = false; unitEl.disabled = false;
+    if (unitEl.value === "stock") unitEl.value = "g";
+  }
+}
+
+function saveIngredientFromForm() {
+  const id = document.getElementById("ingredientId").value;
+  const name = document.getElementById("ingredientName").value.trim();
+  const staple = document.getElementById("ingredientStaple").checked;
+  const qty = staple ? 1 : Number(document.getElementById("ingredientQty").value);
+  const unit = staple ? "stock" : document.getElementById("ingredientUnit").value;
+  const location = staple ? "cupboard" : document.getElementById("ingredientLocation").value;
+  const expiry = document.getElementById("ingredientExpiry").value;
+  const freshness = staple ? "auto" : document.getElementById("ingredientFreshness").value;
+  const approx = document.getElementById("ingredientApprox").checked;
+  if (!name || Number.isNaN(qty) || qty < 0) return;
+  if (id) {
+    const item = state.inventory.find((x) => x.id === id);
+    if (!item) return;
+    Object.assign(item, { name, qty, unit, location, expiry, freshness, approx, staple, lowThreshold: staple ? 0 : (unit === "count" || unit === "slice" ? 2 : 100) });
+    if (!item.key) item.key = normaliseKey(name);
+  } else {
+    state.inventory.push({ id: uid(), key: normaliseKey(name), name, qty, unit, location, expiry, freshness, approx, staple, lowThreshold: staple ? 0 : (unit === "count" || unit === "slice" ? 2 : 100) });
+  }
+  saveState();
+  renderAll();
+  showToast(`${name} saved.`);
+}
+
+function amountStep(unit) {
+  if (unit === "g" || unit === "ml") return 10;
+  if (unit === "count") return 0.25;
+  if (unit === "slice") return 0.5;
+  return 1;
+}
+
+function openMeal(recipeId) {
+  refreshSmartRecipes();
+  const recipe = recipes.find((r) => r.id === recipeId);
+  if (!recipe) return;
+  activeMealContext = { recipeId, selections: {}, amounts: {} };
+  renderActiveMealDialog();
+  document.getElementById("mealDialog").showModal();
+}
+
+function renderActiveMealDialog() {
+  if (!activeMealContext) return;
+  const recipe = recipes.find((r) => r.id === activeMealContext.recipeId);
+  if (!recipe) return;
+  const resolved = resolveMeal(recipe, activeMealContext.selections, activeMealContext.amounts);
+  const availability = availabilityForIngredients(resolved.ingredients);
+  const missingCount = availability.details.filter((d) => !d.enough).length;
+  const stapleInfo = stapleAvailability(recipe);
+  const missingStaples = stapleInfo.filter((x) => !x.inStock);
+
+  document.getElementById("mealDialogType").textContent = recipe.type;
+  document.getElementById("mealDialogTitle").textContent = recipe.name;
+
+  const ingredientHTML = availability.details.map((d) => {
+    const originalReq = recipe.ingredients.find((req) => req.key === d.originalKey) || d;
+    const substituteLabel = d.substituted ? ` <span class="substitute-note">(instead of ${escapeHTML(d.originalName)})</span>` : "";
+    const stockText = d.item && d.item.unit === d.unit
+      ? `${formatQty(d.item.qty)} ${escapeHTML(d.unit)} available`
+      : `Not currently in your kitchen`;
+    let substituteBox = "";
+    if (!d.enough && !d.substituted) {
+      const candidates = substitutionCandidatesFor(originalReq);
+      if (candidates.length) {
+        substituteBox = `<div class="substitute-box"><strong>Available substitute${candidates.length === 1 ? "" : "s"}</strong><div class="substitute-actions">${candidates.map((candidate) => `<button class="btn btn-small btn-secondary" data-use-substitute="${escapeHTML(originalReq.key)}" data-substitute-key="${escapeHTML(candidate.key)}" type="button">Use ${escapeHTML(candidate.name)} · ${formatQty(candidate.qty)} ${escapeHTML(candidate.unit)}</button>`).join("")}</div></div>`;
+      }
+    }
+    if (d.substituted) {
+      substituteBox = `<div class="substitute-box"><strong>Substitution selected</strong><p class="substitute-note">${escapeHTML(d.name)} will be used instead of ${escapeHTML(d.originalName)}.</p><div class="substitute-actions"><button class="btn btn-small btn-ghost" data-remove-substitute="${escapeHTML(d.originalKey)}" type="button">Use original ingredient</button></div></div>`;
+    }
+    const step = amountStep(d.unit);
+    return `<div class="amount-row ${d.enough ? "" : "over-stock"}">
+      <div class="amount-name">
+        <strong>${d.enough ? "✓" : "✕"} ${escapeHTML(d.name)}${substituteLabel}</strong>
+        <small>Suggested ${formatQty(d.suggestedQty)} ${escapeHTML(d.unit)} · ${escapeHTML(stockText)}</small>
+      </div>
+      <div class="amount-controls">
+        <button class="step-btn" data-meal-amount-step="-${step}" data-amount-key="${escapeHTML(d.originalKey)}" type="button" aria-label="Reduce ${escapeHTML(d.name)}">−</button>
+        <input data-meal-amount data-amount-key="${escapeHTML(d.originalKey)}" data-unit="${escapeHTML(d.unit)}" type="number" min="${step}" step="${step}" value="${formatQty(d.qty)}" aria-label="Amount of ${escapeHTML(d.name)}" />
+        <span class="unit-label">${escapeHTML(d.unit)}</span>
+        <button class="step-btn" data-meal-amount-step="${step}" data-amount-key="${escapeHTML(d.originalKey)}" type="button" aria-label="Increase ${escapeHTML(d.name)}">+</button>
+      </div>
+    </div>${substituteBox}`;
+  }).join("");
+
+  const statusHTML = availability.complete
+    ? `<div class="cook-status good"><strong>Ready to cook.</strong>&nbsp; The exact amounts above will be deducted from your kitchen.</div>`
+    : `<div class="cook-status"><strong>Missing ${missingCount} ingredient${missingCount === 1 ? "" : "s"}.</strong>&nbsp; Reduce an amount, add stock, or choose an available substitute.</div>`;
+
+  document.getElementById("mealDialogContent").innerHTML = `
+    <div id="mealLiveNutrition" class="live-nutrition"><span><strong data-live-calories>${resolved.calories}</strong> kcal</span><span><strong data-live-protein>${resolved.protein}</strong> g protein</span><span>${escapeHTML(recipe.time)}</span></div>
+    <div class="meal-editor-toolbar"><p class="hint">Suggested amounts are only a starting point. Change grams, ml, slices or counts before cooking.</p><button class="btn btn-small btn-ghost" data-reset-meal-amounts type="button">Reset suggested amounts</button></div>
+    ${resolved.substitutionNotes.length ? `<div class="substitution-change"><strong>Adjusted nutrition:</strong> calories and protein have been recalculated for your substitution${resolved.substitutionNotes.length === 1 ? "" : "s"}.</div>` : ""}
+    <h3>Ingredients</h3>
+    <div class="meal-amount-editor">${ingredientHTML}${(recipe.optional || []).map((d) => `<div class="ingredient-line"><span>Optional · ${escapeHTML(d.name)}</span><strong>${formatQty(d.qty)} ${escapeHTML(d.unit)}</strong></div>`).join("")}</div>
+    ${stapleInfo.length ? `<h3>Seasoning guide</h3><p class="hint">Suggested amounts are for 1 serving. Pantry staples stay tracked as in stock / out rather than being deducted each time.</p><div class="ingredient-list">${stapleInfo.map((staple) => `<div class="ingredient-line ${staple.inStock ? "" : "missing"}"><span>${staple.inStock ? "✓" : "○"} ${escapeHTML(staple.name)}${staple.amount ? ` <small class="seasoning-amount">· ${escapeHTML(staple.amount)}</small>` : ""}</span><strong>${staple.inStock ? "In stock" : "Out / not listed"}</strong></div>`).join("")}</div>` : ""}
+    ${resolved.substitutionNotes.length ? `<h3>Substitution changes</h3>${resolved.substitutionNotes.map((note) => `<div class="substitution-change">${escapeHTML(note)}</div>`).join("")}` : ""}
+    <h3>How to make it</h3>
+    ${recipe.methods.some((m) => m.toLowerCase().includes("microwave")) ? `<p class="hint"><strong>Microwave guide: ${Number(state.preferences?.microwaveWatts) || 800} W.</strong> Times are starting guides; use the food pack instructions when they differ.</p>` : ""}
+    <ol class="instructions">${resolved.steps.map((step) => `<li>${escapeHTML(step)}</li>`).join("")}</ol>
+    ${statusHTML}
+    <div class="dialog-actions">
+      ${!availability.complete ? `<button class="btn btn-secondary" data-add-missing="${recipe.id}" type="button">Add missing to shopping</button>` : ""}
+      ${missingStaples.length ? `<button class="btn btn-secondary" data-add-staples="${recipe.id}" type="button">Add missing staples</button>` : ""}
+      ${availability.complete ? `<button class="btn btn-secondary" data-cook="${recipe.id}" type="button">Log meal now</button><button class="btn btn-primary" data-start-cooking="${recipe.id}" type="button">Start cooking →</button>` : `<button class="btn btn-primary" disabled type="button">Missing ${missingCount} ingredient${missingCount === 1 ? "" : "s"}</button>`}
+    </div>`;
+}
+
+function addMissingToShopping(recipeId) {
+  const recipe = recipes.find((r) => r.id === recipeId);
+  if (!recipe) return;
+  const selections = activeMealContext?.recipeId === recipeId ? activeMealContext.selections : {};
+  const amounts = activeMealContext?.recipeId === recipeId ? activeMealContext.amounts : {};
+  const resolved = resolveMeal(recipe, selections, amounts);
+  const availability = availabilityForIngredients(resolved.ingredients);
+  availability.details.filter((d) => !d.enough).forEach((d) => {
+    const existing = state.shopping.find((item) => item.key === d.key && item.unit === d.unit);
+    const needed = Math.max(d.qty, d.missingQty);
+    if (existing) existing.qty = Math.max(existing.qty, needed);
+    else state.shopping.push({ id: uid(), key: d.key, name: d.name, qty: needed, unit: d.unit, reason: `For ${recipe.name}` });
+  });
+  saveState();
+  renderAll();
+  showToast(`Missing ingredients for ${recipe.name} added to shopping.`);
+}
+
+function addMissingStaplesToShopping(recipeId) {
+  const recipe = recipes.find((r) => r.id === recipeId);
+  if (!recipe) return;
+  stapleAvailability(recipe).filter((s) => !s.inStock).forEach((s) => {
+    const existing = state.shopping.find((x) => x.key === s.key);
+    if (!existing) state.shopping.push({ id: uid(), key: s.key, name: s.name, qty: 1, unit: "stock", reason: `Pantry staple for ${recipe.name}`, staple: true });
+  });
+  saveState(); renderAll(); showToast("Missing pantry staples added to shopping.");
+}
+
+function cookRecipe(recipeId) {
+  const recipe = recipes.find((r) => r.id === recipeId);
+  if (!recipe) return;
+  const selections = activeMealContext?.recipeId === recipeId ? activeMealContext.selections : {};
+  const amounts = activeMealContext?.recipeId === recipeId ? activeMealContext.amounts : {};
+  const resolved = resolveMeal(recipe, selections, amounts);
+  const availability = availabilityForIngredients(resolved.ingredients);
+  if (!availability.complete) return showToast("You are still missing ingredients for this meal.");
+
+  const perServingDeductions = resolved.ingredients.map((req) => ({
+    key: req.key, name: req.name, qty: req.qty, unit: req.unit,
+  }));
+
+  if (state.preferences.autoDeduct) {
+    perServingDeductions.forEach((req) => {
+      const item = findInventory(req.key);
+      if (item && item.unit === req.unit) item.qty = Math.max(0, item.qty - req.qty);
+    });
+  }
+
+  state.daily.calories += resolved.calories;
+  state.daily.protein += resolved.protein;
+  state.history.unshift({
+    id: uid(),
+    date: new Date().toISOString(),
+    recipeId: recipe.id,
+    name: recipe.name,
+    type: recipe.type,
+    baseCalories: resolved.calories,
+    baseProtein: resolved.protein,
+    calories: resolved.calories,
+    protein: resolved.protein,
+    servings: 1,
+    status: "active",
+    deducted: Boolean(state.preferences.autoDeduct),
+    perServingDeductions,
+    ingredientDetails: perServingDeductions.map((x) => ({ ...x })),
+    substitutions: { ...selections },
+  });
+  if (state.history.length > 60) state.history.length = 60;
+  if (state.preferences.autoLowStock) addLowStockToShopping();
+  saveState();
+  activeMealContext = null;
+  const mealDialog = document.getElementById("mealDialog");
+  if (mealDialog.open) mealDialog.close();
+  renderAll();
+  showToast(`${recipe.name} logged${state.preferences.autoDeduct ? " and ingredients deducted" : ""}.`);
+}
+
+function canApplyExtraDeductions(entry, servingsDelta) {
+  if (!entry.deducted || servingsDelta <= 0) return { ok: true, missing: [] };
+  const missing = (entry.perServingDeductions || []).filter((req) => {
+    const item = findInventory(req.key);
+    return !item || item.unit !== req.unit || item.qty < req.qty * servingsDelta;
+  });
+  return { ok: missing.length === 0, missing };
+}
+
+function adjustInventoryForHistory(entry, servingsDelta) {
+  if (!entry.deducted || !servingsDelta) return;
+  (entry.perServingDeductions || []).forEach((req) => {
+    const amount = req.qty * Math.abs(servingsDelta);
+    let item = findInventory(req.key);
+    if (servingsDelta > 0) {
+      if (item && item.unit === req.unit) item.qty = Math.max(0, item.qty - amount);
+      return;
+    }
+    if (item && item.unit === req.unit) {
+      item.qty += amount;
+    } else {
+      state.inventory.push({
+        id: uid(), key: req.key, name: req.name, qty: amount, unit: req.unit,
+        location: guessLocation(req.name), expiry: "", freshness: "auto", approx: true,
+        lowThreshold: req.unit === "count" || req.unit === "slice" ? 2 : 100,
+        staple: false,
+      });
+    }
+  });
+}
+
+function cleanupLowStockShopping() {
+  state.shopping = state.shopping.filter((shoppingItem) => {
+    if (shoppingItem.reason !== "Low stock") return true;
+    const item = findInventory(shoppingItem.key);
+    if (!item) return true;
+    return item.qty <= (item.lowThreshold || 0);
+  });
+}
+
+function revertHistoryEntry(entry) {
+  if (!entry || entry.status === "undone") return;
+  adjustInventoryForHistory(entry, -Number(entry.servings || 1));
+  state.daily.calories = Math.max(0, state.daily.calories - Number(entry.calories || 0));
+  state.daily.protein = Math.max(0, state.daily.protein - Number(entry.protein || 0));
+  cleanupLowStockShopping();
+}
+
+function undoHistoryEntry(entryId) {
+  const entry = state.history.find((x) => x.id === entryId);
+  if (!entry || entry.status === "undone") return;
+  revertHistoryEntry(entry);
+  entry.status = "undone";
+  entry.undoneAt = new Date().toISOString();
+  saveState();
+  renderAll();
+  showToast(`${entry.name} undone. Ingredients and nutrition were restored.`);
+}
+
+function deleteHistoryEntry(entryId) {
+  const entry = state.history.find((x) => x.id === entryId);
+  if (!entry) return;
+  if (entry.status !== "undone") revertHistoryEntry(entry);
+  state.history = state.history.filter((x) => x.id !== entryId);
+  saveState();
+  renderAll();
+  showToast("Meal entry deleted.");
+}
+
+function undoLastMeal() {
+  const entry = state.history.find((x) => historyLocalDate(x.date) === todayISO() && x.status !== "undone");
+  if (!entry) return showToast("There is no active meal to undo today.");
+  undoHistoryEntry(entry.id);
+}
+
+function entryActualIngredients(entry) {
+  if (Array.isArray(entry.ingredientDetails) && entry.ingredientDetails.length) return entry.ingredientDetails.map((x) => ({ ...x }));
+  const servings = Number(entry.servings || 1);
+  return (entry.perServingDeductions || []).map((x) => ({ ...x, qty: Number(x.qty) * servings }));
+}
+
+function openHistoryEdit(entryId) {
+  const entry = state.history.find((x) => x.id === entryId);
+  if (!entry || entry.status === "undone") return;
+  document.getElementById("historyEditId").value = entry.id;
+  document.getElementById("historyEditTitle").textContent = entry.name;
+  const ingredients = entryActualIngredients(entry);
+  document.getElementById("historyIngredientEditor").innerHTML = ingredients.map((x, index) => {
+    const step = amountStep(x.unit);
+    return `<div class="amount-row" data-history-row="${index}">
+      <div class="amount-name"><strong>${escapeHTML(x.name)}</strong><small>Currently logged: ${formatQty(x.qty)} ${escapeHTML(x.unit)}</small></div>
+      <div class="amount-controls">
+        <button class="step-btn" data-history-step="-${step}" data-history-index="${index}" type="button">−</button>
+        <input data-history-amount data-history-index="${index}" data-key="${escapeHTML(x.key)}" data-name="${escapeHTML(x.name)}" data-unit="${escapeHTML(x.unit)}" data-original="${x.qty}" type="number" min="${step}" step="${step}" value="${formatQty(x.qty)}" />
+        <span class="unit-label">${escapeHTML(x.unit)}</span>
+        <button class="step-btn" data-history-step="${step}" data-history-index="${index}" type="button">+</button>
+      </div>
+    </div>`;
+  }).join("");
+  updateHistoryEditPreview();
+  document.getElementById("historyEditDialog").showModal();
+}
+
+function readHistoryEditIngredients() {
+  return [...document.querySelectorAll("#historyIngredientEditor [data-history-amount]")].map((input) => ({
+    key: input.dataset.key,
+    name: input.dataset.name,
+    unit: input.dataset.unit,
+    oldQty: Number(input.dataset.original),
+    qty: Number(input.value),
+  }));
+}
+
+function updatedNutritionForHistoryEntry(entry, ingredients) {
+  let calories = Number(entry.calories || 0);
+  let protein = Number(entry.protein || 0);
+  ingredients.forEach((item) => {
+    const delta = nutritionDelta(item.key, item.unit, item.qty - item.oldQty);
+    calories += delta.calories;
+    protein += delta.protein;
+  });
+  return { calories: Math.max(0, Math.round(calories)), protein: Math.max(0, Math.round(protein * 10) / 10) };
+}
+
+function updateHistoryEditPreview() {
+  const entry = state.history.find((x) => x.id === document.getElementById("historyEditId").value);
+  if (!entry) return;
+  const ingredients = readHistoryEditIngredients();
+  const invalid = ingredients.some((x) => !Number.isFinite(x.qty) || x.qty <= 0);
+  if (invalid) {
+    document.getElementById("historyEditPreview").textContent = "Enter a positive amount for every required ingredient.";
+    return;
+  }
+  const n = updatedNutritionForHistoryEntry(entry, ingredients);
+  document.getElementById("historyEditPreview").innerHTML = `<strong>Updated estimate:</strong> ${n.calories} kcal · ${formatQty(n.protein)} g protein`;
+}
+
+function saveHistoryEdit() {
+  const entry = state.history.find((x) => x.id === document.getElementById("historyEditId").value);
+  if (!entry || entry.status === "undone") return false;
+  const ingredients = readHistoryEditIngredients();
+  if (!ingredients.length || ingredients.some((x) => !Number.isFinite(x.qty) || x.qty <= 0)) return false;
+
+  const missing = [];
+  if (entry.deducted) {
+    ingredients.forEach((x) => {
+      const diff = x.qty - x.oldQty;
+      if (diff <= 0) return;
+      const item = findInventory(x.key);
+      if (!item || item.unit !== x.unit || item.qty < diff) missing.push(`${x.name} (${formatQty(diff)} ${x.unit} extra needed)`);
+    });
+  }
+  if (missing.length) {
+    alert(`There is not enough stock for that correction:\n\n${missing.join("\n")}`);
+    return false;
+  }
+
+  const oldCalories = Number(entry.calories || 0);
+  const oldProtein = Number(entry.protein || 0);
+  const n = updatedNutritionForHistoryEntry(entry, ingredients);
+
+  if (entry.deducted) {
+    ingredients.forEach((x) => {
+      const diff = x.qty - x.oldQty;
+      if (!diff) return;
+      let item = findInventory(x.key);
+      if (diff > 0) {
+        if (item && item.unit === x.unit) item.qty = Math.max(0, item.qty - diff);
+      } else {
+        if (item && item.unit === x.unit) item.qty += Math.abs(diff);
+        else state.inventory.push({ id: uid(), key: x.key, name: x.name, qty: Math.abs(diff), unit: x.unit, location: guessLocation(x.name), expiry: "", freshness: "auto", approx: true, lowThreshold: x.unit === "count" || x.unit === "slice" ? 2 : 100, staple: false });
+      }
+    });
+  }
+
+  const finalIngredients = ingredients.map((x) => ({ key: x.key, name: x.name, qty: x.qty, unit: x.unit }));
+  entry.ingredientDetails = finalIngredients.map((x) => ({ ...x }));
+  entry.perServingDeductions = finalIngredients.map((x) => ({ ...x }));
+  entry.servings = 1;
+  entry.calories = n.calories;
+  entry.protein = n.protein;
+  entry.baseCalories = n.calories;
+  entry.baseProtein = n.protein;
+  state.daily.calories = Math.max(0, state.daily.calories + (n.calories - oldCalories));
+  state.daily.protein = Math.max(0, state.daily.protein + (n.protein - oldProtein));
+  if (state.preferences.autoLowStock) addLowStockToShopping();
+  cleanupLowStockShopping();
+  saveState();
+  renderAll();
+  showToast(`${entry.name} amounts updated.`);
+  return true;
+}
+
+function addLowStockToShopping() {
+  state.inventory.forEach((item) => {
+    if (item.staple) {
+      if (item.qty > 0 || state.shopping.some((s) => s.key === item.key)) return;
+      state.shopping.push({ id: uid(), key: item.key, name: item.name, qty: 1, unit: "stock", reason: "Pantry staple out", staple: true });
+      return;
+    }
+    if (!item.lowThreshold || item.qty > item.lowThreshold) return;
+    if (state.shopping.some((s) => s.key === item.key && s.unit === item.unit)) return;
+    const restock = item.unit === "count" || item.unit === "slice" ? Math.max(4, item.lowThreshold * 2) : Math.max(300, item.lowThreshold * 3);
+    state.shopping.push({ id: uid(), key: item.key, name: item.name, qty: restock, unit: item.unit, reason: "Low stock" });
+  });
+}
+
+function moveBoughtToKitchen(shoppingId) {
+  const s = state.shopping.find((x) => x.id === shoppingId);
+  if (!s) return;
+  const existing = findInventory(s.key);
+  if (existing && existing.unit === s.unit) {
+    existing.qty = s.unit === "stock" ? 1 : existing.qty + s.qty;
+  } else {
+    state.inventory.push({ id: uid(), key: s.key, name: s.name, qty: s.unit === "stock" ? 1 : s.qty, unit: s.unit, location: s.unit === "stock" ? "cupboard" : guessLocation(s.name), expiry: "", freshness: "auto", approx: false, lowThreshold: s.unit === "stock" ? 0 : (s.unit === "count" || s.unit === "slice" ? 2 : 100), staple: s.unit === "stock" || Boolean(s.staple) });
+  }
+  state.shopping = state.shopping.filter((x) => x.id !== shoppingId);
+  saveState();
+  renderAll();
+  showToast(`${s.name} moved into your kitchen.`);
+}
+
+function guessLocation(name) {
+  const n = name.toLowerCase();
+  if (n.includes("frozen")) return "freezer";
+  if (["chicken", "turkey", "beef", "cheese", "yoghurt", "milk", "egg", "lettuce", "salad"].some((w) => n.includes(w))) return "fridge";
+  if (["banana", "apple", "orange", "pear", "onion"].some((w) => n.includes(w))) return "counter";
+  return "cupboard";
+}
+
+function formatQty(qty) {
+  return Number.isInteger(qty) ? qty : Number(qty.toFixed(2));
+}
+function capitalise(str) { return str ? str[0].toUpperCase() + str.slice(1) : ""; }
+function escapeHTML(value) {
+  return String(value).replace(/[&<>'"]/g, (c) => ({ "&": "&amp;", "<": "&lt;", ">": "&gt;", "'": "&#39;", '"': "&quot;" }[c]));
+}
+function showToast(message) {
+  const toast = document.getElementById("toast");
+  toast.textContent = message;
+  toast.classList.add("show");
+  clearTimeout(showToast.timer);
+  showToast.timer = setTimeout(() => toast.classList.remove("show"), 2600);
+}
+
+// Tabs
+document.querySelectorAll(".tab").forEach((btn) => btn.addEventListener("click", () => {
+  document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
+  document.querySelectorAll(".tab-panel").forEach((x) => x.classList.remove("active"));
+  btn.classList.add("active");
+  document.getElementById(btn.dataset.tab).classList.add("active");
+}));
+
+// Smart planner
+["smartMealType", "smartTimeLimit", "smartAppetite", "smartPriority", "smartOnlyAvailable"].forEach((id) => {
+  document.getElementById(id).addEventListener("change", (e) => {
+    const map = { smartMealType: "smartMealType", smartTimeLimit: "smartTimeLimit", smartAppetite: "smartAppetite", smartPriority: "smartPriority", smartOnlyAvailable: "smartOnlyAvailable" };
+    const key = map[id];
+    state.preferences[key] = id === "smartOnlyAvailable" ? e.target.checked : (id === "smartTimeLimit" ? Number(e.target.value) : e.target.value);
+    saveState();
+    renderSmartRecommendation();
+    renderMeals();
+  });
+});
+document.getElementById("smartRecommendBtn").addEventListener("click", () => { renderSmartRecommendation(); renderMeals(); showToast("Smart recommendations refreshed from your current kitchen and targets."); });
+document.getElementById("smartRecommendation").addEventListener("click", (e) => {
+  const view = e.target.closest("[data-smart-rank]");
+  if (view) openSmartRecommendation(view.dataset.smartRank);
+});
+
+// Meal filters and actions
+document.getElementById("mealTypeFilter").addEventListener("change", renderMeals);
+document.getElementById("availabilityFilter").addEventListener("change", renderMeals);
+document.getElementById("mealCards").addEventListener("click", (e) => {
+  const view = e.target.closest("[data-view-meal]");
+  const missing = e.target.closest("[data-add-missing]");
+  if (view) openMeal(view.dataset.viewMeal);
+  if (missing) addMissingToShopping(missing.dataset.addMissing);
+});
+document.getElementById("mealDialogContent").addEventListener("click", (e) => {
+  const cook = e.target.closest("[data-cook]");
+  const startCooking = e.target.closest("[data-start-cooking]");
+  const missing = e.target.closest("[data-add-missing]");
+  const staples = e.target.closest("[data-add-staples]");
+  const useSubstitute = e.target.closest("[data-use-substitute]");
+  const removeSubstitute = e.target.closest("[data-remove-substitute]");
+  const amountStepBtn = e.target.closest("[data-meal-amount-step]");
+  const resetAmounts = e.target.closest("[data-reset-meal-amounts]");
+  if (useSubstitute && activeMealContext) {
+    activeMealContext.selections[useSubstitute.dataset.useSubstitute] = useSubstitute.dataset.substituteKey;
+    delete activeMealContext.amounts[useSubstitute.dataset.useSubstitute];
+    renderActiveMealDialog();
+  }
+  if (removeSubstitute && activeMealContext) {
+    delete activeMealContext.selections[removeSubstitute.dataset.removeSubstitute];
+    delete activeMealContext.amounts[removeSubstitute.dataset.removeSubstitute];
+    renderActiveMealDialog();
+  }
+  if (amountStepBtn && activeMealContext) {
+    const key = amountStepBtn.dataset.amountKey;
+    const input = document.querySelector(`[data-meal-amount][data-amount-key="${CSS.escape(key)}"]`);
+    const current = Number(input?.value) || 0;
+    const delta = Number(amountStepBtn.dataset.mealAmountStep) || 0;
+    const minimum = Math.abs(delta) || 0.1;
+    activeMealContext.amounts[key] = Math.max(minimum, current + delta);
+    renderActiveMealDialog();
+  }
+  if (resetAmounts && activeMealContext) {
+    activeMealContext.amounts = {};
+    renderActiveMealDialog();
+  }
+  if (startCooking) startCookingMode(startCooking.dataset.startCooking);
+  if (cook) cookRecipe(cook.dataset.cook);
+  if (missing) addMissingToShopping(missing.dataset.addMissing);
+  if (staples) addMissingStaplesToShopping(staples.dataset.addStaples);
+});
+document.getElementById("mealDialogContent").addEventListener("input", (e) => {
+  const input = e.target.closest("[data-meal-amount]");
+  if (!input || !activeMealContext) return;
+  const value = Number(input.value);
+  if (Number.isFinite(value) && value > 0) activeMealContext.amounts[input.dataset.amountKey] = value;
+  const recipe = recipes.find((r) => r.id === activeMealContext.recipeId);
+  if (recipe) {
+    const preview = resolveMeal(recipe, activeMealContext.selections, activeMealContext.amounts);
+    const cal = document.querySelector("[data-live-calories]");
+    const protein = document.querySelector("[data-live-protein]");
+    if (cal) cal.textContent = preview.calories;
+    if (protein) protein.textContent = preview.protein;
+  }
+});
+document.getElementById("mealDialogContent").addEventListener("change", (e) => {
+  const input = e.target.closest("[data-meal-amount]");
+  if (!input || !activeMealContext) return;
+  const value = Number(input.value);
+  if (Number.isFinite(value) && value > 0) activeMealContext.amounts[input.dataset.amountKey] = value;
+  else delete activeMealContext.amounts[input.dataset.amountKey];
+  // Defer the rerender so a Cook button click made while leaving the input is not swallowed.
+  setTimeout(() => { if (activeMealContext && document.getElementById("mealDialog").open) renderActiveMealDialog(); }, 0);
+});
+document.getElementById("closeMealDialog").addEventListener("click", () => {
+  activeMealContext = null;
+  document.getElementById("mealDialog").close();
+});
+
+// Guided cooking mode
+document.getElementById("closeCookingDialog").addEventListener("click", () => closeCookingMode(true));
+document.getElementById("cookingTimerStart").addEventListener("click", startCurrentCookingTimer);
+document.getElementById("cookingTimerPause").addEventListener("click", pauseCurrentCookingTimer);
+document.getElementById("cookingTimerReset").addEventListener("click", resetCurrentCookingTimer);
+document.getElementById("cookingPrevBtn").addEventListener("click", () => {
+  if (!cookingModeState) return;
+  cookingModeState.index = Math.max(0, cookingModeState.index - 1);
+  renderCookingMode();
+});
+document.getElementById("cookingNextBtn").addEventListener("click", () => {
+  if (!cookingModeState) return;
+  const plan = buildCookingPlan(cookingModeState.resolved);
+  if (cookingModeState.index >= plan.length) {
+    const activeTimers = Object.values(cookingModeState.timers || {}).filter((t) => t.status === "running" || t.status === "paused");
+    if (activeTimers.length && !confirm(`${activeTimers.length} cooking timer${activeTimers.length === 1 ? " is" : "s are"} not finished. Log the meal anyway?`)) return;
+    const recipeId = cookingModeState.recipeId;
+    stopCookingTimerInterval();
+    const dialog = document.getElementById("cookingDialog");
+    if (dialog.open) dialog.close();
+    cookingModeState = null;
+    cookRecipe(recipeId);
+    return;
+  }
+  cookingModeState.index += 1;
+  renderCookingMode();
+});
+document.getElementById("cookingActiveTimers").addEventListener("click", (e) => {
+  const jump = e.target.closest("[data-jump-cooking-step]");
+  if (!jump || !cookingModeState) return;
+  cookingModeState.index = Number(jump.dataset.jumpCookingStep) || 0;
+  renderCookingMode();
+});
+
+// Today / meal history
+document.getElementById("todayMealList").addEventListener("click", (e) => {
+  const edit = e.target.closest("[data-history-edit]");
+  const undo = e.target.closest("[data-history-undo]");
+  const del = e.target.closest("[data-history-delete]");
+  if (edit) openHistoryEdit(edit.dataset.historyEdit);
+  if (undo && confirm("Undo this meal? Its calories/protein will be removed and deducted ingredients will be returned to your kitchen.")) undoHistoryEntry(undo.dataset.historyUndo);
+  if (del && confirm("Delete this meal entry? If it is still active, its nutrition and deducted ingredients will also be reversed.")) deleteHistoryEntry(del.dataset.historyDelete);
+});
+document.getElementById("undoLastMealBtn").addEventListener("click", () => {
+  if (confirm("Undo the most recently logged meal?")) undoLastMeal();
+});
+document.getElementById("showUndoneMeals").addEventListener("change", renderToday);
+document.getElementById("historyIngredientEditor").addEventListener("input", (e) => {
+  if (e.target.closest("[data-history-amount]")) updateHistoryEditPreview();
+});
+document.getElementById("historyIngredientEditor").addEventListener("click", (e) => {
+  const btn = e.target.closest("[data-history-step]");
+  if (!btn) return;
+  const input = document.querySelector(`#historyIngredientEditor [data-history-amount][data-history-index="${btn.dataset.historyIndex}"]`);
+  if (!input) return;
+  const delta = Number(btn.dataset.historyStep) || 0;
+  const min = Math.abs(delta) || 0.1;
+  input.value = formatQty(Math.max(min, (Number(input.value) || 0) + delta));
+  updateHistoryEditPreview();
+});
+document.getElementById("historyEditForm").addEventListener("submit", (e) => {
+  if (e.submitter?.value === "cancel") return;
+  e.preventDefault();
+  if (saveHistoryEdit()) document.getElementById("historyEditDialog").close();
+});
+
+// Inventory
+document.getElementById("addPurchaseBtn").addEventListener("click", openPurchaseDialog);
+document.getElementById("addIngredientBtn").addEventListener("click", () => openIngredientDialog());
+document.getElementById("purchaseIngredient").addEventListener("change", syncPurchaseForm);
+["purchasePackSize", "purchasePacks", "purchaseUnit"].forEach((id) => document.getElementById(id).addEventListener("input", updatePurchaseTotal));
+document.getElementById("purchaseForm").addEventListener("submit", (e) => {
+  if (e.submitter?.value === "cancel") return;
+  e.preventDefault();
+  if (savePurchaseFromForm()) document.getElementById("purchaseDialog").close();
+});
+document.getElementById("inventorySearch").addEventListener("input", renderInventory);
+document.getElementById("locationFilter").addEventListener("change", renderInventory);
+document.getElementById("inventoryTypeFilter").addEventListener("change", renderInventory);
+document.getElementById("ingredientStaple").addEventListener("change", syncStapleForm);
+document.getElementById("inventoryTableBody").addEventListener("click", (e) => {
+  const edit = e.target.closest("[data-edit]");
+  const del = e.target.closest("[data-delete]");
+  const adjust = e.target.closest("[data-adjust]");
+  const toggleStaple = e.target.closest("[data-toggle-staple]");
+  if (edit) openIngredientDialog(state.inventory.find((i) => i.id === edit.dataset.edit));
+  if (del) {
+    const item = state.inventory.find((i) => i.id === del.dataset.delete);
+    if (item && confirm(`Delete ${item.name} from your kitchen?`)) {
+      state.inventory = state.inventory.filter((i) => i.id !== item.id);
+      saveState(); renderAll();
+    }
+  }
+  if (toggleStaple) {
+    const item = state.inventory.find((i) => i.id === toggleStaple.dataset.toggleStaple);
+    if (item) {
+      item.qty = item.qty > 0 ? 0 : 1;
+      if (state.preferences.autoLowStock) addLowStockToShopping();
+      saveState(); renderAll();
+    }
+  }
+  if (adjust) {
+    const item = state.inventory.find((i) => i.id === adjust.dataset.adjust);
+    if (item) {
+      item.qty = Math.max(0, item.qty + Number(adjust.dataset.delta));
+      if (state.preferences.autoLowStock) addLowStockToShopping();
+      saveState(); renderAll();
+    }
+  }
+});
+
+document.getElementById("ingredientForm").addEventListener("submit", (e) => {
+  if (e.submitter?.value === "cancel") return;
+  e.preventDefault();
+  saveIngredientFromForm();
+  document.getElementById("ingredientDialog").close();
+});
+
+// Shopping
+document.getElementById("shoppingList").addEventListener("click", (e) => {
+  const bought = e.target.closest("[data-bought]");
+  const remove = e.target.closest("[data-remove-shopping]");
+  if (bought) moveBoughtToKitchen(bought.dataset.bought);
+  if (remove) {
+    state.shopping = state.shopping.filter((s) => s.id !== remove.dataset.removeShopping);
+    saveState(); renderShopping();
+  }
+});
+document.getElementById("clearShoppingBtn").addEventListener("click", () => {
+  if (!state.shopping.length) return;
+  if (confirm("Clear the whole shopping list?")) {
+    state.shopping = []; saveState(); renderShopping();
+  }
+});
+
+// Settings
+document.getElementById("saveTargetsBtn").addEventListener("click", () => {
+  state.goals.calories = Number(document.getElementById("settingsCalories").value) || 1750;
+  state.goals.protein = Number(document.getElementById("settingsProtein").value) || 140;
+  saveState(); renderAll(); showToast("Targets updated.");
+});
+[
+  ["prefAirFryer", "airFryer"], ["prefMicrowave", "microwave"], ["prefHobException", "hobException"],
+  ["prefOvenException", "ovenException"], ["autoDeduct", "autoDeduct"], ["autoLowStock", "autoLowStock"],
+].forEach(([id, key]) => document.getElementById(id).addEventListener("change", (e) => {
+  state.preferences[key] = e.target.checked; saveState(); renderMeals();
+}));
+document.getElementById("microwaveWatts").addEventListener("change", (e) => {
+  state.preferences.microwaveWatts = Number(e.target.value) || 800;
+  saveState();
+  renderMeals();
+  showToast(`Microwave guide set to ${state.preferences.microwaveWatts} W.`);
+});
+
+document.getElementById("exportBtn").addEventListener("click", () => {
+  const blob = new Blob([JSON.stringify(state, null, 2)], { type: "application/json" });
+  const url = URL.createObjectURL(blob);
+  const a = document.createElement("a");
+  a.href = url; a.download = `pantry-meal-planner-backup-${todayISO()}.json`; a.click();
+  URL.revokeObjectURL(url);
+});
+document.getElementById("importInput").addEventListener("change", async (e) => {
+  const file = e.target.files?.[0];
+  if (!file) return;
+  try {
+    const imported = JSON.parse(await file.text());
+    if (!imported.inventory || !imported.goals) throw new Error("Invalid backup");
+    state = imported; saveState(); renderAll(); showToast("Backup imported.");
+  } catch {
+    alert("That file does not look like a Pantry Meal Planner backup.");
+  } finally { e.target.value = ""; }
+});
+
+document.getElementById("resetDemoBtn").addEventListener("click", () => {
+  if (!confirm("Reset all data back to the v0.8 personal test inventory, including pantry staples?")) return;
+  state = structuredClone(defaultState);
+  saveState(); renderAll(); showToast("Demo data reset.");
+});
+
+renderAll();
