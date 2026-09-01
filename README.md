@@ -1,46 +1,79 @@
-# Pantry Meal Planner v1.1
+# Pantry Meal Planner v1.2.1
 
-Pantry Meal Planner is a local-first kitchen and meal-planning prototype. v1.1 keeps the v1.0 pantry, shopping, meal logging, Smart Planner, guided cooking and automatic stock deduction features, and adds a user-owned recipe/nutrition layer.
+Pantry Meal Planner is a local-first kitchen, nutrition and meal-planning app. v1.2 keeps the stable v1.1 pantry, Smart Planner, Cooking Mode, custom recipes, nutrition engine, shopping list and automatic stock deductions, and adds packaged-product and barcode workflows.
 
-## New in v1.1
+## New in v1.2
 
-### My Recipes
-- New **My recipes** tab.
-- Create recipes from ingredients already saved in **My kitchen**.
-- Add/edit/delete/duplicate recipes.
-- Choose breakfast, lunch, dinner or snack.
-- Set cooking time and main cooking method.
-- Add exact seasoning amounts.
-- Write concise step-by-step cooking instructions.
-- View/cook saved recipes through the same meal, stock deduction and Cooking Mode workflow.
+### Branded / packaged products
+Use **My kitchen → + Add product** for ready meals, yoghurts, sauces, packaged meat, drinks and other branded foods.
 
-### Ingredient nutrition database
-Every non-staple ingredient can store:
-- calories
-- protein
-- carbohydrates
-- fat
-- fibre
+A product can store:
+- brand and product name
+- optional barcode
+- pack size and pack unit
+- number of packs purchased
+- fridge/freezer/cupboard/counter storage
+- optional use-by date
+- nutrition from the actual packet
+- serving size when the label gives nutrition per serving
+- stock tracking either by contents (g/ml/items) or by whole packs
 
-For foods measured in g/ml, values are stored per 100 g/ml. Count/slice/pack foods are stored per unit.
+### Nutrition-label conversion
+The product form accepts nutrition:
+- per 100 g / 100 ml
+- per serving
+- per whole pack
 
-Existing common foods receive a generic estimate on migration where one is available. Product-label values should take priority and can be edited in **My kitchen → Edit ingredient**.
+The app converts that label data into a consistent internal format so custom recipes and meal logging can calculate nutrition correctly.
 
-### Dynamic nutrition
-- Custom recipe nutrition is calculated from ingredient quantities.
-- Recipes cannot be saved if required ingredient nutrition is missing.
-- Ingredient quantity changes recalculate calories and protein in the meal workflow.
+### Saved product library
+Once a branded product has been entered, v1.2 remembers it in the local **saved product library**. The next time you buy it you can select it or enter its barcode and reuse its details instead of typing the label again.
 
-### Recipe scaling
-The meal screen can scale a recipe to **1, 2 or 3 servings**. Ingredient quantities and calorie/protein estimates scale with it. Exact ingredient quantities are still editable afterwards.
+### Barcode workflow
+- Enter a barcode manually, or use **Scan camera** when the browser supports the Barcode Detection API.
+- Camera scanning is designed for EAN/UPC-style food barcodes.
+- If camera detection is not supported, manual barcode entry remains available.
+- Barcode lookup in v1.2 searches the user's local saved-product library.
 
-### Save Smart Planner meals
-Smart Planner meals now include **Save to My recipes** so a useful generated pantry combination can become a reusable personal recipe.
+The lookup code is deliberately structured so a remote food database can be connected later without redesigning the pantry data model.
+
+### Duplicate-product protection
+If a barcode, or the same brand/product combination, already exists in the kitchen, adding it again restocks the existing record instead of silently creating a duplicate.
+
+### Easier restocking
+- Generic foods have **Restock** → Quick restock.
+- Branded products have **Restock** → the product form with the saved packet information pre-filled.
+- Low-stock branded products can carry their product metadata into the shopping list and back into the pantry when marked as bought.
+
+### Clearer inventory types
+My Kitchen can now filter:
+- all food & drinks
+- generic ingredients
+- branded products
+- pantry staples
+
+Branded products show their brand and barcode in the inventory table.
+
+## Existing v1.1 features retained
+- Smart Meal Planner and recommendation diversity
+- calories/protein targets
+- custom recipes
+- ingredient nutrition database
+- recipe scaling
+- save Smart Planner meals to My Recipes
+- guided Cooking Mode and timers
+- editable meal amounts
+- Today/history, undo and delete
+- pantry quantity deductions
+- substitutions
+- freshness/use-soon priorities
+- shopping list and low-stock automation
+- import/export backup
 
 ## Data and compatibility
-v1.1 intentionally keeps the same browser local-storage key as v1.0, so existing pantry, shopping and history data should remain when the four code files are replaced and the same Live Server origin is used.
+v1.2 intentionally keeps the same browser local-storage key used by earlier versions. Existing pantry, shopping, history, recipes and settings should migrate automatically when the code files are replaced while using the same Live Server origin.
 
-Before replacing code, use **Targets & settings → Export my data** as an extra backup.
+Before replacing code, use **Targets & settings → Export my data** as an extra safety backup.
 
 ## Files
 - `index.html`
@@ -49,7 +82,14 @@ Before replacing code, use **Targets & settings → Export my data** as an extra
 - `README.md`
 
 ## Running locally
-Open the project folder in VS Code and run `index.html` using Live Server. Keep the same Live Server port/origin if you want the existing browser local storage to carry across.
+Open the project folder in VS Code and run `index.html` with Live Server. Camera barcode scanning generally requires a secure context; `localhost` / Live Server is normally suitable, but browser support varies.
 
-## Important nutrition note
-Nutrition figures are planning estimates. For packaged foods, enter the nutrition from the actual product label. Generic estimates are provided only as a convenience for testing.
+## Nutrition note
+Nutrition figures are planning estimates. For branded packaged products, copy the values from the actual packet. Generic estimates remain available for common ingredients and can be replaced at any time.
+
+## v1.2.1 dialog bugfix
+
+- Close (×) and Cancel now work even when required fields in a form are empty or invalid.
+- Large dialogs are constrained to the viewport and scroll vertically instead of becoming trapped off-screen.
+- The dialog header stays visible while scrolling so the close control remains accessible.
+- Wide product/recipe dialogs use more of the desktop viewport and prevent horizontal form overflow.

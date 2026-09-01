@@ -63,6 +63,7 @@ const defaultState = {
   shopping: [],
   history: [],
   customRecipes: [],
+  productLibrary: [],
 };
 
 const recipes = [
@@ -418,6 +419,23 @@ function migrateState(parsed) {
       if (generic) item.nutrition = generic;
     }
   });
+  parsed.productLibrary = Array.isArray(parsed.productLibrary) ? parsed.productLibrary : [];
+  parsed.inventory.forEach((item) => {
+    if (!item.kind) item.kind = item.staple ? "staple" : (item.product ? "product" : "generic");
+    if (item.product) {
+      item.kind = "product";
+      item.product.brand = item.product.brand || "";
+      item.product.barcode = normaliseBarcode(item.product.barcode || "");
+      item.product.productId = item.product.productId || `product-${item.product.barcode || normaliseKey(`${item.product.brand}-${item.name}`)}`;
+    }
+  });
+  parsed.productLibrary = parsed.productLibrary.map((product) => ({ ...product, barcode: normaliseBarcode(product.barcode || "") }));
+  parsed.inventory.filter((item) => item.kind === "product" && item.product).forEach((item) => {
+    if (!parsed.productLibrary.some((product) => product.productId === item.product.productId || (item.product.barcode && product.barcode === item.product.barcode))) {
+      parsed.productLibrary.push(productTemplateFromInventory(item));
+    }
+  });
+  parsed.shopping = Array.isArray(parsed.shopping) ? parsed.shopping.map((entry) => ({ ...entry, product: entry.product ? structuredClone(entry.product) : null })) : [];
   parsed.customRecipes = Array.isArray(parsed.customRecipes) ? parsed.customRecipes : [];
   parsed.customRecipes = parsed.customRecipes.map((recipe) => ({ ...recipe, source: "custom", baseServings: 1 }));
   const defaultStaples = defaultState.inventory.filter((item) => item.staple);
@@ -448,7 +466,7 @@ function migrateState(parsed) {
       ingredientDetails: Array.isArray(entry.ingredientDetails) ? entry.ingredientDetails : perServingDeductions.map((x) => ({ ...x, qty: Number(x.qty) * servings })),
     };
   });
-  parsed.version = "1.1";
+  parsed.version = "1.2";
   return parsed;
 }
 
@@ -476,6 +494,53 @@ function normaliseKey(name) {
 
 function findInventory(key) {
   return state.inventory.find((item) => item.key === key);
+}
+
+function normaliseBarcode(value) {
+  return String(value || "").replace(/[^0-9A-Za-z]/g, "").trim();
+}
+
+function productKey(barcode, brand, name) {
+  const cleanBarcode = normaliseBarcode(barcode);
+  if (cleanBarcode) return `product-${cleanBarcode}`;
+  return `product-${normaliseKey(`${brand || "brand"}-${name || "product"}`)}`;
+}
+
+function productTemplateFromInventory(item) {
+  if (!item?.product) return null;
+  return {
+    productId: item.product.productId || productKey(item.product.barcode, item.product.brand, item.name),
+    barcode: normaliseBarcode(item.product.barcode || ""),
+    brand: item.product.brand || "",
+    name: item.name,
+    packSize: Number(item.product.packSize) || 1,
+    packUnit: item.product.packUnit || (item.unit === "pack" ? "g" : item.unit),
+    trackingMode: item.product.trackingMode || (item.unit === "pack" ? "packs" : "contents"),
+    location: item.location || "cupboard",
+    servingSize: Number(item.product.servingSize) || null,
+    labelBasis: item.product.labelBasis || "per100",
+    labelNutrition: structuredClone(item.product.labelNutrition || {}),
+    nutrition: item.nutrition ? structuredClone(item.nutrition) : null,
+    updatedAt: new Date().toISOString(),
+  };
+}
+
+function findProductInventoryByBarcode(barcode) {
+  const clean = normaliseBarcode(barcode);
+  if (!clean) return null;
+  return state.inventory.find((item) => item.kind === "product" && normaliseBarcode(item.product?.barcode) === clean) || null;
+}
+
+function findSavedProduct(barcode) {
+  const clean = normaliseBarcode(barcode);
+  if (!clean) return null;
+  return state.productLibrary.find((product) => normaliseBarcode(product.barcode) === clean) || null;
+}
+
+async function lookupProductByBarcode(barcode) {
+  // v1.2 provider architecture: local saved products first. A remote provider can be added here later.
+  const local = findSavedProduct(barcode);
+  return local ? { source: "saved", product: local } : null;
 }
 
 function stapleAvailability(recipe) {
@@ -1681,8 +1746,19 @@ function renderInventory() {
   const loc = document.getElementById("locationFilter").value;
   const type = document.getElementById("inventoryTypeFilter").value;
   const tbody = document.getElementById("inventoryTableBody");
+  const matchesType = (item) => {
+    if (type === "all") return true;
+    if (type === "staples") return Boolean(item.staple);
+    if (type === "food") return !item.staple;
+    if (type === "products") return !item.staple && item.kind === "product";
+    if (type === "generic") return !item.staple && item.kind !== "product";
+    return true;
+  };
   const items = state.inventory
-    .filter((item) => (!q || item.name.toLowerCase().includes(q)) && (loc === "all" || item.location === loc) && (type === "all" || (type === "staples" ? item.staple : !item.staple)))
+    .filter((item) => {
+      const searchText = `${item.name} ${item.product?.brand || ""} ${item.product?.barcode || ""}`.toLowerCase();
+      return (!q || searchText.includes(q)) && (loc === "all" || item.location === loc) && matchesType(item);
+    })
     .sort((a, b) => {
       const priority = (item) => item.freshness === "today" ? -2 : item.freshness === "soon" ? -1 : 0;
       const ap = priority(a); const bp = priority(b);
@@ -1696,18 +1772,28 @@ function renderInventory() {
   }
   tbody.innerHTML = items.map((item) => {
     const status = itemStatus(item);
-    const step = item.unit === "count" || item.unit === "slice" || item.unit === "pack" ? 1 : item.unit === "ml" ? 50 : 50;
+    const step = ["count", "slice", "pack"].includes(item.unit) ? 1 : item.unit === "ml" ? 50 : 50;
     const amountControl = item.staple
       ? `<button class="btn btn-small ${item.qty > 0 ? "btn-secondary" : "btn-primary"}" data-toggle-staple="${item.id}" type="button">${item.qty > 0 ? "In stock ✓" : "Mark in stock"}</button>`
       : `<div class="qty-controls"><button data-adjust="${item.id}" data-delta="-${step}" aria-label="Reduce ${escapeHTML(item.name)}">−</button><span>${formatQty(item.qty)} ${escapeHTML(item.unit)}</span><button data-adjust="${item.id}" data-delta="${step}" aria-label="Increase ${escapeHTML(item.name)}">+</button></div>`;
+    const isProduct = item.kind === "product";
+    const identity = item.staple
+      ? `<br><small>pantry staple</small>`
+      : isProduct
+        ? `<br><span class="product-badge">BRANDED PRODUCT</span><span class="product-meta">${escapeHTML(item.product?.brand || "Brand not set")}${item.product?.barcode ? ` · barcode ${escapeHTML(item.product.barcode)}` : " · no barcode"}</span>`
+        : `<br><span class="product-badge">GENERIC INGREDIENT</span>`;
+    const nutritionLine = item.staple ? "" : (item.nutrition ? `<br><small class="nutrition-ready">nutrition ready</small>` : `<br><small class="nutrition-missing">nutrition missing</small>`);
+    const approxLine = !item.staple && item.approx ? `<br><small>quantity estimate</small>` : "";
+    const editButton = isProduct ? `<button data-edit-product="${item.id}">Edit product</button>` : `<button data-edit="${item.id}">Edit</button>`;
+    const restockButton = item.staple ? "" : `<button data-restock="${item.id}">Restock</button>`;
     return `
       <tr>
-        <td><strong>${escapeHTML(item.name)}</strong>${item.staple ? `<br><small>pantry staple</small>` : `${item.approx ? `<br><small>quantity estimate</small>` : ""}${item.nutrition ? `<br><small class="nutrition-ready">nutrition ready</small>` : `<br><small class="nutrition-missing">nutrition missing</small>`}`}</td>
+        <td><strong>${escapeHTML(item.name)}</strong>${identity}${approxLine}${nutritionLine}</td>
         <td>${amountControl}</td>
         <td>${capitalise(item.location)}</td>
         <td>${item.freshness === "today" ? "Use today" : item.freshness === "soon" ? "Use soon" : item.freshness === "fresh" ? "Fresh" : (item.expiry || "—")}</td>
         <td><span class="status-pill ${status.cls}">${status.label}</span></td>
-        <td><div class="row-actions"><button data-edit="${item.id}">Edit</button><button data-delete="${item.id}">Delete</button></div></td>
+        <td><div class="row-actions">${restockButton}${editButton}<button data-delete="${item.id}">Delete</button></div></td>
       </tr>`;
   }).join("");
 }
@@ -1718,12 +1804,14 @@ function renderShopping() {
     container.innerHTML = `<div class="empty-state"><strong>Your shopping list is empty.</strong><br>Add missing ingredients from a meal card.</div>`;
     return;
   }
-  container.innerHTML = state.shopping.map((item) => `
-    <div class="shopping-item">
-      <div><strong>${escapeHTML(item.name)}</strong><small>${item.unit === "stock" ? "1 pantry item" : `${formatQty(item.qty)} ${escapeHTML(item.unit)}`} · ${escapeHTML(item.reason || "Added manually")}</small></div>
+  container.innerHTML = state.shopping.map((item) => {
+    const productMeta = item.product ? `<span class="product-badge">BRANDED</span><small>${escapeHTML(item.product.brand || "")} ${item.product.barcode ? `· ${escapeHTML(item.product.barcode)}` : ""}</small>` : "";
+    return `<div class="shopping-item">
+      <div><strong>${escapeHTML(item.name)}</strong>${productMeta}<small>${item.unit === "stock" ? "1 pantry item" : `${formatQty(item.qty)} ${escapeHTML(item.unit)}`} · ${escapeHTML(item.reason || "Added manually")}</small></div>
       <button class="btn btn-primary btn-small" data-bought="${item.id}" type="button">Bought → kitchen</button>
       <button class="btn btn-ghost btn-small" data-remove-shopping="${item.id}" type="button">Remove</button>
-    </div>`).join("");
+    </div>`;
+  }).join("");
 }
 
 function renderSettings() {
@@ -1739,10 +1827,312 @@ function renderSettings() {
 }
 
 
-function openPurchaseDialog() {
+
+// ---------- v1.2: packaged products, local barcode library & camera scanner ----------
+let productFormMode = "add";
+let barcodeScannerStream = null;
+let barcodeScannerTimer = null;
+let barcodeDetector = null;
+
+function macroObjectFromProductForm() {
+  return {
+    calories: Number(document.getElementById("productCalories").value) || 0,
+    protein: Number(document.getElementById("productProtein").value) || 0,
+    carbs: Number(document.getElementById("productCarbs").value) || 0,
+    fat: Number(document.getElementById("productFat").value) || 0,
+    fibre: Number(document.getElementById("productFibre").value) || 0,
+  };
+}
+
+function scaleMacros(macros, factor) {
+  return Object.fromEntries(Object.entries(macros).map(([key, value]) => [key, (Number(value) || 0) * factor]));
+}
+
+function normalisedNutritionFromProductForm() {
+  const packSize = Number(document.getElementById("productPackSize").value) || 0;
+  const packUnit = document.getElementById("productPackUnit").value;
+  const trackingMode = document.getElementById("productTrackingMode").value;
+  const labelBasis = document.getElementById("productNutritionBasis").value;
+  const servingSize = Number(document.getElementById("productServingSize").value) || 0;
+  const raw = macroObjectFromProductForm();
+  if (!(packSize > 0)) return null;
+  if (labelBasis === "perServing" && !(servingSize > 0)) return null;
+
+  if (trackingMode === "packs") {
+    let factor = 1;
+    if (labelBasis === "per100") factor = packSize / 100;
+    if (labelBasis === "perServing") factor = packSize / servingSize;
+    return { basis: "perUnit", ...scaleMacros(raw, factor), source: "product-label" };
+  }
+
+  if (packUnit === "g" || packUnit === "ml") {
+    let factor = 1;
+    if (labelBasis === "perPack") factor = 100 / packSize;
+    if (labelBasis === "perServing") factor = 100 / servingSize;
+    return { basis: "per100", ...scaleMacros(raw, factor), source: "product-label" };
+  }
+
+  let factor = 1;
+  if (labelBasis === "perPack") factor = 1 / packSize;
+  if (labelBasis === "perServing") factor = 1 / servingSize;
+  if (labelBasis === "per100") factor = 1 / 100;
+  return { basis: "perUnit", ...scaleMacros(raw, factor), source: "product-label" };
+}
+
+function productStockFromForm() {
+  const packSize = Number(document.getElementById("productPackSize").value) || 0;
+  const packs = Number(document.getElementById("productPacks").value) || 0;
+  const packUnit = document.getElementById("productPackUnit").value;
+  const trackingMode = document.getElementById("productTrackingMode").value;
+  return trackingMode === "packs"
+    ? { qty: packs, unit: "pack" }
+    : { qty: packSize * packs, unit: packUnit };
+}
+
+function syncProductForm() {
+  const packUnit = document.getElementById("productPackUnit").value;
+  const basisSelect = document.getElementById("productNutritionBasis");
+  const per100Option = basisSelect.querySelector('option[value="per100"]');
+  per100Option.textContent = packUnit === "ml" ? "Per 100 ml" : packUnit === "g" ? "Per 100 g" : "Per 100 items";
+  if (["count", "slice"].includes(packUnit) && basisSelect.value === "per100") basisSelect.value = "perServing";
+  document.getElementById("productServingSizeWrap").hidden = basisSelect.value !== "perServing";
+  document.getElementById("productServingUnitLabel").textContent = packUnit === "count" ? "items" : packUnit === "slice" ? "slices" : packUnit;
+
+  const stock = productStockFromForm();
+  const preview = productFormMode === "edit" && Number(document.getElementById("productPacks").value) === 0
+    ? `Current stock stays unchanged`
+    : `${formatQty(stock.qty)} ${stock.unit}`;
+  document.getElementById("productTotalPreview").textContent = preview;
+
+  const nutrition = normalisedNutritionFromProductForm();
+  const nPreview = document.getElementById("productNutritionPreview");
+  if (!nutrition || !document.getElementById("productCalories").value || !document.getElementById("productProtein").value) {
+    nPreview.textContent = "Enter at least calories and protein from the label.";
+    return;
+  }
+  const unitText = nutrition.basis === "per100" ? `per 100 ${packUnit}` : (document.getElementById("productTrackingMode").value === "packs" ? "per pack" : `per item`);
+  nPreview.textContent = `Stored for calculations as approximately ${Math.round(nutrition.calories)} kcal and ${nutrition.protein.toFixed(1)} g protein ${unitText}.`;
+}
+
+function populateSavedProductSelect(selectedProductId = "") {
+  const select = document.getElementById("savedProductSelect");
+  const products = [...(state.productLibrary || [])].sort((a, b) => `${a.brand} ${a.name}`.localeCompare(`${b.brand} ${b.name}`));
+  select.innerHTML = `<option value="">Start a new product</option>` + products.map((product) => `<option value="${escapeHTML(product.productId)}">${escapeHTML(product.brand ? `${product.brand} — ${product.name}` : product.name)}${product.barcode ? ` · ${escapeHTML(product.barcode)}` : ""}</option>`).join("");
+  if (selectedProductId && products.some((product) => product.productId === selectedProductId)) select.value = selectedProductId;
+}
+
+function applyProductTemplate(product) {
+  if (!product) return;
+  document.getElementById("productLibraryId").value = product.productId || "";
+  document.getElementById("productBarcode").value = product.barcode || "";
+  document.getElementById("productBrand").value = product.brand || "";
+  document.getElementById("productName").value = product.name || "";
+  document.getElementById("productPackSize").value = Number(product.packSize) || 1;
+  document.getElementById("productPackUnit").value = product.packUnit || "g";
+  document.getElementById("productTrackingMode").value = product.trackingMode || "contents";
+  document.getElementById("productLocation").value = product.location || guessLocation(product.name || "");
+  document.getElementById("productServingSize").value = Number(product.servingSize) || 100;
+  document.getElementById("productNutritionBasis").value = product.labelBasis || "per100";
+  const label = product.labelNutrition || {};
+  document.getElementById("productCalories").value = label.calories ?? "";
+  document.getElementById("productProtein").value = label.protein ?? "";
+  document.getElementById("productCarbs").value = label.carbs ?? "";
+  document.getElementById("productFat").value = label.fat ?? "";
+  document.getElementById("productFibre").value = label.fibre ?? "";
+  syncProductForm();
+}
+
+function resetProductForm() {
+  document.getElementById("productInventoryId").value = "";
+  document.getElementById("productLibraryId").value = "";
+  document.getElementById("productBarcode").value = "";
+  document.getElementById("productBrand").value = "";
+  document.getElementById("productName").value = "";
+  document.getElementById("productPackSize").value = 400;
+  document.getElementById("productPackUnit").value = "g";
+  document.getElementById("productPacks").value = 1;
+  document.getElementById("productTrackingMode").value = "contents";
+  document.getElementById("productLocation").value = "fridge";
+  document.getElementById("productExpiry").value = "";
+  document.getElementById("productNutritionBasis").value = "per100";
+  document.getElementById("productServingSize").value = 100;
+  ["productCalories", "productProtein", "productCarbs", "productFat", "productFibre"].forEach((id) => document.getElementById(id).value = "");
+  document.getElementById("barcodeLookupStatus").textContent = "Barcode lookup in v1.2 searches your saved product library. External food-database lookup can be connected later.";
+}
+
+function openProductDialog(item = null, mode = "add") {
+  productFormMode = mode;
+  resetProductForm();
+  populateSavedProductSelect(item?.product?.productId || "");
+  const title = mode === "edit" ? "Edit product" : mode === "restock" ? "Restock product" : "Add product";
+  document.getElementById("productDialogTitle").textContent = title;
+  document.getElementById("saveProductBtn").textContent = mode === "edit" ? "Save product changes" : mode === "restock" ? "Add stock" : "Save product to kitchen";
+  document.getElementById("productPacks").min = mode === "edit" ? "0" : "1";
+  document.getElementById("productPacks").value = mode === "edit" ? 0 : 1;
+  if (item?.product) {
+    document.getElementById("productInventoryId").value = item.id;
+    const template = productTemplateFromInventory(item);
+    applyProductTemplate(template);
+    document.getElementById("productExpiry").value = item.expiry || "";
+    document.getElementById("productPacks").value = mode === "edit" ? 0 : 1;
+  }
+  syncProductForm();
+  document.getElementById("productDialog").showModal();
+}
+
+function upsertProductLibrary(item) {
+  const template = productTemplateFromInventory(item);
+  if (!template) return;
+  const index = state.productLibrary.findIndex((product) => product.productId === template.productId || (template.barcode && product.barcode === template.barcode));
+  if (index >= 0) state.productLibrary[index] = template;
+  else state.productLibrary.unshift(template);
+}
+
+async function lookupAndApplySavedBarcode() {
+  const barcode = normaliseBarcode(document.getElementById("productBarcode").value);
+  const status = document.getElementById("barcodeLookupStatus");
+  if (!barcode) { status.textContent = "Enter or scan a barcode first."; return false; }
+  document.getElementById("productBarcode").value = barcode;
+  const result = await lookupProductByBarcode(barcode);
+  if (!result) {
+    status.textContent = "Not in your saved product library yet. Enter the packet details once; the app will remember them for future restocks.";
+    return false;
+  }
+  applyProductTemplate(result.product);
+  populateSavedProductSelect(result.product.productId);
+  status.textContent = `Loaded from your saved products: ${result.product.brand ? `${result.product.brand} ` : ""}${result.product.name}.`;
+  return true;
+}
+
+function saveProductFromForm() {
+  const inventoryId = document.getElementById("productInventoryId").value;
+  const barcode = normaliseBarcode(document.getElementById("productBarcode").value);
+  const brand = document.getElementById("productBrand").value.trim();
+  const name = document.getElementById("productName").value.trim();
+  const packSize = Number(document.getElementById("productPackSize").value);
+  const packUnit = document.getElementById("productPackUnit").value;
+  const packs = Number(document.getElementById("productPacks").value);
+  const trackingMode = document.getElementById("productTrackingMode").value;
+  const location = document.getElementById("productLocation").value;
+  const expiry = document.getElementById("productExpiry").value;
+  const labelBasis = document.getElementById("productNutritionBasis").value;
+  const servingSize = labelBasis === "perServing" ? Number(document.getElementById("productServingSize").value) : null;
+  const labelNutrition = macroObjectFromProductForm();
+  const nutrition = normalisedNutritionFromProductForm();
+  const stock = productStockFromForm();
+  if (!name || !(packSize > 0) || !nutrition || !Number.isFinite(packs) || packs < (productFormMode === "edit" ? 0 : 1)) return false;
+
+  let item = state.inventory.find((entry) => entry.id === inventoryId) || null;
+  if (!item && barcode) item = findProductInventoryByBarcode(barcode);
+  if (!item) {
+    const nameMatch = normaliseKey(`${brand}-${name}`);
+    item = state.inventory.find((entry) => entry.kind === "product" && normaliseKey(`${entry.product?.brand || ""}-${entry.name}`) === nameMatch) || null;
+  }
+
+  const productId = item?.product?.productId || document.getElementById("productLibraryId").value || productKey(barcode, brand, name);
+  const product = { productId, barcode, brand, packSize, packUnit, trackingMode, location, servingSize, labelBasis, labelNutrition, updatedAt: new Date().toISOString() };
+  const newUnit = trackingMode === "packs" ? "pack" : packUnit;
+  const addQty = productFormMode === "edit" ? (packs > 0 ? stock.qty : 0) : stock.qty;
+
+  if (item) {
+    if (item.unit !== newUnit && item.qty > 0) {
+      showToast(`This product is currently tracked in ${item.unit}. Use the same tracking method while stock remains, or reduce the old stock to zero first.`);
+      return false;
+    }
+    item.name = name;
+    item.unit = newUnit;
+    item.location = location;
+    if (expiry) item.expiry = expiry;
+    item.freshness = item.freshness || "auto";
+    item.approx = false;
+    item.staple = false;
+    item.kind = "product";
+    item.product = product;
+    item.nutrition = nutrition;
+    item.lowThreshold = newUnit === "pack" ? 1 : (["count", "slice"].includes(newUnit) ? Math.max(1, Math.ceil(packSize / 4)) : Math.max(1, packSize * 0.25));
+    item.key = item.key || productKey(barcode, brand, name);
+    if (addQty > 0) item.qty += addQty;
+  } else {
+    if (!(addQty > 0)) { showToast("Add at least one pack for a new product."); return false; }
+    item = {
+      id: uid(), key: productKey(barcode, brand, name), name, qty: addQty, unit: newUnit, location, expiry, freshness: "auto", approx: false,
+      lowThreshold: newUnit === "pack" ? 1 : (["count", "slice"].includes(newUnit) ? Math.max(1, Math.ceil(packSize / 4)) : Math.max(1, packSize * 0.25)),
+      staple: false, kind: "product", product, nutrition,
+    };
+    state.inventory.push(item);
+  }
+
+  upsertProductLibrary(item);
+  state.shopping = state.shopping.filter((entry) => !(entry.key === item.key || (barcode && entry.product?.barcode === barcode)));
+  saveState(); renderAll();
+  const action = addQty > 0 ? `Added ${formatQty(addQty)} ${newUnit}` : "Product details updated";
+  showToast(`${action}: ${brand ? `${brand} ` : ""}${name}.`);
+  return true;
+}
+
+async function startBarcodeScanner() {
+  const dialog = document.getElementById("barcodeScannerDialog");
+  const status = document.getElementById("barcodeScannerStatus");
+  if (!("BarcodeDetector" in window)) {
+    status.textContent = "Camera barcode detection is not supported by this browser. Enter the barcode manually instead.";
+    dialog.showModal();
+    return;
+  }
+  if (!navigator.mediaDevices?.getUserMedia) {
+    status.textContent = "Camera access is unavailable here. Enter the barcode manually instead.";
+    dialog.showModal();
+    return;
+  }
+  try {
+    stopBarcodeScanner(false);
+    dialog.showModal();
+    const supported = typeof BarcodeDetector.getSupportedFormats === "function" ? await BarcodeDetector.getSupportedFormats() : [];
+    const wanted = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"].filter((format) => !supported.length || supported.includes(format));
+    barcodeDetector = new BarcodeDetector(wanted.length ? { formats: wanted } : undefined);
+    barcodeScannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
+    const video = document.getElementById("barcodeVideo");
+    video.srcObject = barcodeScannerStream;
+    await video.play();
+    status.textContent = "Point the camera at the barcode. Scanning will stop automatically when a code is found.";
+    const scan = async () => {
+      if (!barcodeScannerStream || !barcodeDetector) return;
+      try {
+        const codes = await barcodeDetector.detect(video);
+        if (codes?.length) {
+          const barcode = normaliseBarcode(codes[0].rawValue || "");
+          if (barcode) {
+            document.getElementById("productBarcode").value = barcode;
+            stopBarcodeScanner();
+            await lookupAndApplySavedBarcode();
+            return;
+          }
+        }
+      } catch { /* keep scanning */ }
+      barcodeScannerTimer = setTimeout(scan, 300);
+    };
+    scan();
+  } catch (error) {
+    status.textContent = `Could not start the camera (${error?.name || "camera error"}). You can still type the barcode manually.`;
+    stopBarcodeScanner(false);
+  }
+}
+
+function stopBarcodeScanner(closeDialog = true) {
+  if (barcodeScannerTimer) clearTimeout(barcodeScannerTimer);
+  barcodeScannerTimer = null;
+  barcodeDetector = null;
+  if (barcodeScannerStream) barcodeScannerStream.getTracks().forEach((track) => track.stop());
+  barcodeScannerStream = null;
+  const video = document.getElementById("barcodeVideo");
+  if (video) video.srcObject = null;
+  const dialog = document.getElementById("barcodeScannerDialog");
+  if (closeDialog && dialog?.open) dialog.close();
+}
+
+function openPurchaseDialog(preselectId = null) {
   const select = document.getElementById("purchaseIngredient");
   const current = state.inventory
-    .filter((item) => !item.staple)
+    .filter((item) => !item.staple && item.kind !== "product")
     .sort((a, b) => a.name.localeCompare(b.name));
   select.innerHTML = `<option value="__new__">+ New ingredient</option>` + current
     .map((item) => `<option value="${escapeHTML(item.id)}">${escapeHTML(item.name)} — currently ${formatQty(item.qty)} ${escapeHTML(item.unit)}</option>`)
@@ -1750,12 +2140,13 @@ function openPurchaseDialog() {
 
   // Make chicken the convenient first suggestion when it already exists.
   const chicken = current.find((item) => item.key === "chicken-breast");
-  select.value = chicken?.id || "__new__";
-  document.getElementById("purchaseNewName").value = chicken ? "" : "Chicken breast";
+  const selected = current.find((item) => item.id === preselectId) || chicken;
+  select.value = selected?.id || "__new__";
+  document.getElementById("purchaseNewName").value = selected ? "" : "Chicken breast";
   document.getElementById("purchasePackSize").value = 500;
   document.getElementById("purchasePacks").value = 1;
-  document.getElementById("purchaseUnit").value = chicken?.unit || "g";
-  document.getElementById("purchaseLocation").value = chicken?.location || "fridge";
+  document.getElementById("purchaseUnit").value = selected?.unit || "g";
+  document.getElementById("purchaseLocation").value = selected?.location || "fridge";
   document.getElementById("purchaseExpiry").value = "";
   syncPurchaseForm();
   updatePurchaseTotal();
@@ -1804,7 +2195,7 @@ function savePurchaseFromForm() {
     if (!item) {
       item = {
         id: uid(), key, name, qty: 0, unit, location, expiry: "", freshness: "auto", approx: false,
-        lowThreshold: unit === "count" || unit === "slice" ? 2 : 100, staple: false,
+        lowThreshold: ["count", "slice", "pack"].includes(unit) ? 2 : 100, staple: false, kind: "generic",
         nutrition: catalogNutritionRecord(key, unit),
       };
       state.inventory.push(item);
@@ -1885,10 +2276,10 @@ function saveIngredientFromForm() {
   if (id) {
     const item = state.inventory.find((x) => x.id === id);
     if (!item) return;
-    Object.assign(item, { name, qty, unit, location, expiry, freshness, approx, staple, nutrition, lowThreshold: staple ? 0 : (unit === "count" || unit === "slice" ? 2 : 100) });
+    Object.assign(item, { name, qty, unit, location, expiry, freshness, approx, staple, nutrition, kind: staple ? "staple" : (item.kind === "product" ? "product" : "generic"), lowThreshold: staple ? 0 : (["count", "slice", "pack"].includes(unit) ? 2 : 100) });
     if (!item.key) item.key = normaliseKey(name);
   } else {
-    state.inventory.push({ id: uid(), key: normaliseKey(name), name, qty, unit, location, expiry, freshness, approx, staple, nutrition, lowThreshold: staple ? 0 : (unit === "count" || unit === "slice" ? 2 : 100) });
+    state.inventory.push({ id: uid(), key: normaliseKey(name), name, qty, unit, location, expiry, freshness, approx, staple, nutrition, kind: staple ? "staple" : "generic", lowThreshold: staple ? 0 : (["count", "slice", "pack"].includes(unit) ? 2 : 100) });
   }
   saveState();
   renderAll();
@@ -1988,10 +2379,16 @@ function addMissingToShopping(recipeId) {
   const resolved = resolveMeal(recipe, selections, amounts, servings);
   const availability = availabilityForIngredients(resolved.ingredients);
   availability.details.filter((d) => !d.enough).forEach((d) => {
+    const sourceItem = state.inventory.find((item) => item.key === d.key && item.unit === d.unit);
+    let needed = Math.max(d.qty, d.missingQty);
+    if (sourceItem?.kind === "product" && sourceItem.product) {
+      needed = sourceItem.product.trackingMode === "packs" ? Math.max(1, Math.ceil(needed)) : Math.max(needed, Number(sourceItem.product.packSize) || needed);
+    }
     const existing = state.shopping.find((item) => item.key === d.key && item.unit === d.unit);
-    const needed = Math.max(d.qty, d.missingQty);
     if (existing) existing.qty = Math.max(existing.qty, needed);
-    else state.shopping.push({ id: uid(), key: d.key, name: d.name, qty: needed, unit: d.unit, reason: `For ${recipe.name}` });
+    else {
+      state.shopping.push({ id: uid(), key: d.key, name: d.name, qty: needed, unit: d.unit, reason: `For ${recipe.name}`, product: sourceItem?.kind === "product" ? structuredClone(sourceItem.product) : null, nutrition: sourceItem?.nutrition ? structuredClone(sourceItem.nutrition) : null });
+    }
   });
   saveState();
   renderAll();
@@ -2260,19 +2657,37 @@ function addLowStockToShopping() {
     }
     if (!item.lowThreshold || item.qty > item.lowThreshold) return;
     if (state.shopping.some((s) => s.key === item.key && s.unit === item.unit)) return;
-    const restock = item.unit === "count" || item.unit === "slice" ? Math.max(4, item.lowThreshold * 2) : Math.max(300, item.lowThreshold * 3);
-    state.shopping.push({ id: uid(), key: item.key, name: item.name, qty: restock, unit: item.unit, reason: "Low stock" });
+    let restock;
+    if (item.kind === "product" && item.product) {
+      restock = item.product.trackingMode === "packs" ? 1 : Number(item.product.packSize) || 1;
+    } else {
+      restock = ["count", "slice", "pack"].includes(item.unit) ? Math.max(4, item.lowThreshold * 2) : Math.max(300, item.lowThreshold * 3);
+    }
+    state.shopping.push({
+      id: uid(), key: item.key, name: item.name, qty: restock, unit: item.unit, reason: "Low stock",
+      product: item.kind === "product" ? structuredClone(item.product) : null,
+      nutrition: item.nutrition ? structuredClone(item.nutrition) : null,
+    });
   });
 }
 
 function moveBoughtToKitchen(shoppingId) {
   const s = state.shopping.find((x) => x.id === shoppingId);
   if (!s) return;
-  const existing = findInventory(s.key);
-  if (existing && existing.unit === s.unit) {
+  const existing = state.inventory.find((item) => item.key === s.key && item.unit === s.unit);
+  if (existing) {
     existing.qty = s.unit === "stock" ? 1 : existing.qty + s.qty;
+    if (s.product) { existing.kind = "product"; existing.product = structuredClone(s.product); }
+    if (s.nutrition) existing.nutrition = structuredClone(s.nutrition);
   } else {
-    state.inventory.push({ id: uid(), key: s.key, name: s.name, qty: s.unit === "stock" ? 1 : s.qty, unit: s.unit, location: s.unit === "stock" ? "cupboard" : guessLocation(s.name), expiry: "", freshness: "auto", approx: false, lowThreshold: s.unit === "stock" ? 0 : (s.unit === "count" || s.unit === "slice" ? 2 : 100), staple: s.unit === "stock" || Boolean(s.staple), nutrition: s.unit === "stock" ? null : catalogNutritionRecord(s.key, s.unit) });
+    state.inventory.push({
+      id: uid(), key: s.key, name: s.name, qty: s.unit === "stock" ? 1 : s.qty, unit: s.unit,
+      location: s.unit === "stock" ? "cupboard" : (s.product?.location || guessLocation(s.name)), expiry: "", freshness: "auto", approx: false,
+      lowThreshold: s.unit === "stock" ? 0 : (["count", "slice", "pack"].includes(s.unit) ? 2 : 100), staple: s.unit === "stock" || Boolean(s.staple),
+      kind: s.unit === "stock" ? "staple" : (s.product ? "product" : "generic"),
+      product: s.product ? structuredClone(s.product) : null,
+      nutrition: s.unit === "stock" ? null : (s.nutrition ? structuredClone(s.nutrition) : catalogNutritionRecord(s.key, s.unit)),
+    });
   }
   state.shopping = state.shopping.filter((x) => x.id !== shoppingId);
   saveState();
@@ -2769,7 +3184,8 @@ document.getElementById("recipeForm").addEventListener("submit", (e) => {
 });
 
 // Inventory
-document.getElementById("addPurchaseBtn").addEventListener("click", openPurchaseDialog);
+document.getElementById("addProductBtn").addEventListener("click", () => openProductDialog());
+document.getElementById("addPurchaseBtn").addEventListener("click", () => openPurchaseDialog());
 document.getElementById("addIngredientBtn").addEventListener("click", () => openIngredientDialog());
 document.getElementById("purchaseIngredient").addEventListener("change", syncPurchaseForm);
 ["purchasePackSize", "purchasePacks", "purchaseUnit"].forEach((id) => document.getElementById(id).addEventListener("input", updatePurchaseTotal));
@@ -2777,6 +3193,26 @@ document.getElementById("purchaseForm").addEventListener("submit", (e) => {
   if (e.submitter?.value === "cancel") return;
   e.preventDefault();
   if (savePurchaseFromForm()) document.getElementById("purchaseDialog").close();
+});
+
+["productPackSize", "productPacks", "productPackUnit", "productTrackingMode", "productNutritionBasis", "productServingSize", "productCalories", "productProtein", "productCarbs", "productFat", "productFibre"].forEach((id) => {
+  document.getElementById(id).addEventListener("input", syncProductForm);
+  document.getElementById(id).addEventListener("change", syncProductForm);
+});
+document.getElementById("savedProductSelect").addEventListener("change", (e) => {
+  const product = state.productLibrary.find((entry) => entry.productId === e.target.value);
+  if (product) applyProductTemplate(product);
+});
+document.getElementById("lookupSavedBarcodeBtn").addEventListener("click", lookupAndApplySavedBarcode);
+document.getElementById("productBarcode").addEventListener("change", lookupAndApplySavedBarcode);
+document.getElementById("scanBarcodeBtn").addEventListener("click", startBarcodeScanner);
+document.getElementById("stopBarcodeScannerBtn").addEventListener("click", () => stopBarcodeScanner());
+document.getElementById("closeBarcodeScannerBtn").addEventListener("click", () => stopBarcodeScanner());
+document.getElementById("barcodeScannerDialog").addEventListener("close", () => stopBarcodeScanner(false));
+document.getElementById("productForm").addEventListener("submit", (e) => {
+  if (e.submitter?.value === "cancel") return;
+  e.preventDefault();
+  if (saveProductFromForm()) document.getElementById("productDialog").close();
 });
 document.getElementById("inventorySearch").addEventListener("input", renderInventory);
 document.getElementById("locationFilter").addEventListener("change", renderInventory);
@@ -2787,10 +3223,18 @@ document.getElementById("ingredientUnit").addEventListener("change", syncIngredi
 document.getElementById("ingredientUseGeneric").addEventListener("click", fillGenericIngredientNutrition);
 document.getElementById("inventoryTableBody").addEventListener("click", (e) => {
   const edit = e.target.closest("[data-edit]");
+  const editProduct = e.target.closest("[data-edit-product]");
+  const restock = e.target.closest("[data-restock]");
   const del = e.target.closest("[data-delete]");
   const adjust = e.target.closest("[data-adjust]");
   const toggleStaple = e.target.closest("[data-toggle-staple]");
   if (edit) openIngredientDialog(state.inventory.find((i) => i.id === edit.dataset.edit));
+  if (editProduct) openProductDialog(state.inventory.find((i) => i.id === editProduct.dataset.editProduct), "edit");
+  if (restock) {
+    const item = state.inventory.find((i) => i.id === restock.dataset.restock);
+    if (item?.kind === "product") openProductDialog(item, "restock");
+    else if (item) openPurchaseDialog(item.id);
+  }
   if (del) {
     const item = state.inventory.find((i) => i.id === del.dataset.delete);
     if (item && confirm(`Delete ${item.name} from your kitchen?`)) {
@@ -2879,8 +3323,8 @@ document.getElementById("importInput").addEventListener("change", async (e) => {
 });
 
 document.getElementById("resetDemoBtn").addEventListener("click", () => {
-  if (!confirm("Reset all data back to the v1.1 personal test inventory, including pantry staples?")) return;
-  state = structuredClone(defaultState);
+  if (!confirm("Reset all data back to the v1.2 personal test inventory, including pantry staples?")) return;
+  state = migrateState(structuredClone(defaultState));
   saveState(); renderAll(); showToast("Demo data reset.");
 });
 

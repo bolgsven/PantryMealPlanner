@@ -10,7 +10,7 @@
 <body>
   <header class="app-header">
     <div>
-      <p class="eyebrow">SMART KITCHEN PLANNER <span class="version-badge">v1.1</span></p>
+      <p class="eyebrow">SMART KITCHEN PLANNER <span class="version-badge">v1.2.1</span></p>
       <h1>Pantry Meal Planner</h1>
       <p class="subtle">Use what you already have, including pantry staples, hit your nutrition targets, and waste less food.</p>
     </div>
@@ -159,8 +159,9 @@
           <p>Add, update or delete ingredients as you use them. Meals can deduct food automatically, and purchases can add stock in one step.</p>
         </div>
         <div class="button-stack">
-          <button id="addPurchaseBtn" class="btn btn-secondary" type="button">+ Add purchase</button>
-          <button id="addIngredientBtn" class="btn btn-primary" type="button">+ Add ingredient</button>
+          <button id="addProductBtn" class="btn btn-primary" type="button">+ Add product</button>
+          <button id="addPurchaseBtn" class="btn btn-secondary" type="button">+ Quick restock</button>
+          <button id="addIngredientBtn" class="btn btn-secondary" type="button">+ Add generic ingredient</button>
         </div>
       </div>
 
@@ -176,7 +177,9 @@
         </select>
         <select id="inventoryTypeFilter" aria-label="Ingredient type filter">
           <option value="all">All ingredients</option>
-          <option value="food">Food & drinks</option>
+          <option value="food">All food & drinks</option>
+          <option value="generic">Generic ingredients</option>
+          <option value="products">Branded products</option>
           <option value="staples">Pantry staples</option>
         </select>
       </div>
@@ -265,7 +268,7 @@
           <p class="eyebrow">MY RECIPES</p>
           <h2 id="recipeDialogTitle">Create recipe</h2>
         </div>
-        <button class="icon-btn" value="cancel" aria-label="Close" type="submit">×</button>
+        <button class="icon-btn" value="cancel" aria-label="Close" type="submit" formnovalidate>×</button>
       </div>
       <input id="recipeId" type="hidden" />
       <div class="two-col">
@@ -318,7 +321,7 @@
       </label>
 
       <div class="dialog-actions">
-        <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+        <button class="btn btn-ghost" value="cancel" type="submit" formnovalidate>Cancel</button>
         <button class="btn btn-primary" value="default" type="submit">Save recipe</button>
       </div>
     </form>
@@ -328,7 +331,7 @@
     <form id="ingredientForm" method="dialog" class="dialog-card">
       <div class="dialog-head">
         <h2 id="ingredientDialogTitle">Add ingredient</h2>
-        <button class="icon-btn" value="cancel" aria-label="Close" type="submit">×</button>
+        <button class="icon-btn" value="cancel" aria-label="Close" type="submit" formnovalidate>×</button>
       </div>
       <input id="ingredientId" type="hidden" />
       <label>Name
@@ -342,7 +345,7 @@
           <select id="ingredientUnit">
             <option value="g">g</option>
             <option value="ml">ml</option>
-            <option value="count">count</option>
+            <option value="count">item / count</option>
             <option value="slice">slice</option>
             <option value="pack">pack</option>
             <option value="stock">in stock / out</option>
@@ -398,10 +401,153 @@
       <p class="hint">Pantry staples are not deducted gram-by-gram when you cook. Mark them out when you run out.</p>
       <label class="check-line"><input id="ingredientApprox" type="checkbox" /> Quantity is only an estimate</label>
       <div class="dialog-actions">
-        <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+        <button class="btn btn-ghost" value="cancel" type="submit" formnovalidate>Cancel</button>
         <button id="saveIngredientBtn" class="btn btn-primary" value="default" type="submit">Save ingredient</button>
       </div>
     </form>
+  </dialog>
+
+  <dialog id="productDialog">
+    <form id="productForm" method="dialog" class="dialog-card wide product-dialog">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">PACKAGED / BRANDED FOOD</p>
+          <h2 id="productDialogTitle">Add product</h2>
+        </div>
+        <button class="icon-btn" value="cancel" aria-label="Close" type="submit" formnovalidate>×</button>
+      </div>
+      <input id="productInventoryId" type="hidden" />
+      <input id="productLibraryId" type="hidden" />
+
+      <section class="product-section">
+        <div class="product-section-head">
+          <div><strong>1. Identify the product</strong><small>Scan a barcode, enter it manually, or reuse a product you saved before.</small></div>
+        </div>
+        <label>Saved products
+          <select id="savedProductSelect"><option value="">Start a new product</option></select>
+        </label>
+        <div class="barcode-row">
+          <label>Barcode (optional)
+            <input id="productBarcode" type="text" inputmode="numeric" autocomplete="off" placeholder="e.g. 5012345678900" />
+          </label>
+          <button id="lookupSavedBarcodeBtn" class="btn btn-secondary" type="button">Find saved</button>
+          <button id="scanBarcodeBtn" class="btn btn-secondary" type="button">Scan camera</button>
+        </div>
+        <p id="barcodeLookupStatus" class="hint">Barcode lookup in v1.2 searches your saved product library. External food-database lookup can be connected later.</p>
+        <div class="two-col">
+          <label>Brand
+            <input id="productBrand" type="text" placeholder="e.g. M&S" />
+          </label>
+          <label>Product name
+            <input id="productName" type="text" required placeholder="e.g. High Protein Chicken Arrabbiata" />
+          </label>
+        </div>
+      </section>
+
+      <section class="product-section">
+        <div class="product-section-head">
+          <div><strong>2. Pack and stock</strong><small>Tell the app what one pack contains and how many you bought.</small></div>
+        </div>
+        <div class="three-col">
+          <label>Pack size
+            <input id="productPackSize" type="number" min="0.01" step="0.01" required value="400" />
+          </label>
+          <label>Pack contents
+            <select id="productPackUnit">
+              <option value="g">g</option>
+              <option value="ml">ml</option>
+              <option value="count">items</option>
+              <option value="slice">slices</option>
+            </select>
+          </label>
+          <label>Number of packs
+            <input id="productPacks" type="number" min="1" step="1" required value="1" />
+          </label>
+        </div>
+        <div class="two-col">
+          <label>Track stock as
+            <select id="productTrackingMode">
+              <option value="contents">Contents — deduct g/ml/items</option>
+              <option value="packs">Whole packs — deduct one pack at a time</option>
+            </select>
+          </label>
+          <label>Storage
+            <select id="productLocation">
+              <option value="fridge">Fridge</option>
+              <option value="freezer">Freezer</option>
+              <option value="cupboard">Cupboard</option>
+              <option value="counter">Counter / room temperature</option>
+              <option value="other">Other</option>
+            </select>
+          </label>
+        </div>
+        <label>Date (optional)
+          <input id="productExpiry" type="date" />
+        </label>
+        <div class="purchase-total">Stock added: <strong id="productTotalPreview">400 g</strong></div>
+      </section>
+
+      <section class="product-section">
+        <div class="product-section-head">
+          <div><strong>3. Nutrition label</strong><small>Copy the values exactly as shown on the packet. The app converts them to the format it needs.</small></div>
+        </div>
+        <div class="two-col">
+          <label>Label gives nutrition
+            <select id="productNutritionBasis">
+              <option value="per100">Per 100 g / 100 ml</option>
+              <option value="perServing">Per serving</option>
+              <option value="perPack">Per whole pack</option>
+            </select>
+          </label>
+          <label id="productServingSizeWrap" hidden>Serving size
+            <span class="inline-field"><input id="productServingSize" type="number" min="0.01" step="0.01" value="100" /><span id="productServingUnitLabel">g</span></span>
+          </label>
+        </div>
+        <div class="nutrition-grid">
+          <label>Calories
+            <input id="productCalories" type="number" min="0" step="0.1" required placeholder="kcal" />
+          </label>
+          <label>Protein (g)
+            <input id="productProtein" type="number" min="0" step="0.1" required />
+          </label>
+          <label>Carbs (g)
+            <input id="productCarbs" type="number" min="0" step="0.1" />
+          </label>
+          <label>Fat (g)
+            <input id="productFat" type="number" min="0" step="0.1" />
+          </label>
+          <label>Fibre (g)
+            <input id="productFibre" type="number" min="0" step="0.1" />
+          </label>
+        </div>
+        <p id="productNutritionPreview" class="hint"></p>
+      </section>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" value="cancel" type="submit" formnovalidate>Cancel</button>
+        <button id="saveProductBtn" class="btn btn-primary" value="default" type="submit">Save product to kitchen</button>
+      </div>
+    </form>
+  </dialog>
+
+  <dialog id="barcodeScannerDialog">
+    <div class="dialog-card scanner-dialog">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">BARCODE SCANNER</p>
+          <h2>Scan product barcode</h2>
+        </div>
+        <button id="closeBarcodeScannerBtn" class="icon-btn" aria-label="Close scanner" type="button">×</button>
+      </div>
+      <div class="scanner-frame">
+        <video id="barcodeVideo" playsinline muted></video>
+        <div class="scanner-guide" aria-hidden="true"></div>
+      </div>
+      <p id="barcodeScannerStatus" class="hint">Point the camera at an EAN/UPC barcode.</p>
+      <div class="dialog-actions">
+        <button id="stopBarcodeScannerBtn" class="btn btn-secondary" type="button">Stop scanner</button>
+      </div>
+    </div>
   </dialog>
 
   <dialog id="purchaseDialog">
@@ -409,11 +555,11 @@
       <div class="dialog-head">
         <div>
           <p class="eyebrow">QUICK RESTOCK</p>
-          <h2>Add a purchase</h2>
+          <h2>Quick restock</h2>
         </div>
-        <button class="icon-btn" value="cancel" aria-label="Close" type="submit">×</button>
+        <button class="icon-btn" value="cancel" aria-label="Close" type="submit" formnovalidate>×</button>
       </div>
-      <p class="hint">Example: buy 2 packs of 250 g chicken and the app adds 500 g to your kitchen. Recipes will deduct from that amount when you cook.</p>
+      <p class="hint">For generic ingredients or a quick top-up. Branded packaged foods are easier to manage with <strong>Add product</strong>.</p>
       <label>Ingredient
         <select id="purchaseIngredient"></select>
       </label>
@@ -428,7 +574,7 @@
           <select id="purchaseUnit">
             <option value="g">g</option>
             <option value="ml">ml</option>
-            <option value="count">count</option>
+            <option value="count">item / count</option>
             <option value="slice">slice</option>
             <option value="pack">pack</option>
           </select>
@@ -453,7 +599,7 @@
       </label>
       <div class="purchase-total">Total added: <strong id="purchaseTotal">500 g</strong></div>
       <div class="dialog-actions">
-        <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+        <button class="btn btn-ghost" value="cancel" type="submit" formnovalidate>Cancel</button>
         <button class="btn btn-primary" value="default" type="submit">Add to kitchen</button>
       </div>
     </form>
@@ -466,14 +612,14 @@
           <p class="eyebrow">EDIT LOGGED MEAL</p>
           <h2 id="historyEditTitle">Edit meal</h2>
         </div>
-        <button class="icon-btn" value="cancel" aria-label="Close" type="submit">×</button>
+        <button class="icon-btn" value="cancel" aria-label="Close" type="submit" formnovalidate>×</button>
       </div>
       <input id="historyEditId" type="hidden" />
       <p class="hint">Correct the quantities you actually used. The app will update calories, protein and your pantry by the difference.</p>
       <div id="historyIngredientEditor" class="meal-amount-editor"></div>
       <p id="historyEditPreview" class="history-edit-preview"></p>
       <div class="dialog-actions">
-        <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+        <button class="btn btn-ghost" value="cancel" type="submit" formnovalidate>Cancel</button>
         <button class="btn btn-primary" value="default" type="submit">Save change</button>
       </div>
     </form>
