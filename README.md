@@ -1,67 +1,55 @@
-# Pantry Meal Planner — personal test build v1.0
+# Pantry Meal Planner v1.1
 
-A local browser MVP for ingredient inventory, nutrition-aware meal suggestions, shopping automation, editable portions and guided cooking.
+Pantry Meal Planner is a local-first kitchen and meal-planning prototype. v1.1 keeps the v1.0 pantry, shopping, meal logging, Smart Planner, guided cooking and automatic stock deduction features, and adds a user-owned recipe/nutrition layer.
 
-## New in v1.0 — Smart Planner
+## New in v1.1
 
-- New **What should I eat next?** panel.
-- Ranks meals from the user's real kitchen against:
-  - meal type / current time of day
-  - remaining calories
-  - remaining protein
-  - appetite (light / normal / hungry)
-  - available cooking time
-  - food marked **Use soon / Use today**
-  - preferred appliances
-  - chosen priority: balanced, protein, use food soon, or quickest
-- Shows a clear **Best match now** recommendation with reasons.
-- Meal cards now explain why they fit (for example: everything available, protein match, uses food soon, fits today's calories).
-- Adds the first **Smart pantry builds** generated from ingredients actually in the kitchen, including a goal-fit protein bowl, quick cottage-cheese plate and warm protein breakfast when the required foods are available.
-- Smart builds use editable quantities, exact pantry deductions, Today logging and Cooking Mode like normal recipes.
+### My Recipes
+- New **My recipes** tab.
+- Create recipes from ingredients already saved in **My kitchen**.
+- Add/edit/delete/duplicate recipes.
+- Choose breakfast, lunch, dinner or snack.
+- Set cooking time and main cooking method.
+- Add exact seasoning amounts.
+- Write concise step-by-step cooking instructions.
+- View/cook saved recipes through the same meal, stock deduction and Cooking Mode workflow.
 
-## Important architecture note
+### Ingredient nutrition database
+Every non-staple ingredient can store:
+- calories
+- protein
+- carbohydrates
+- fat
+- fibre
 
-This remains a **local rule-based prototype**, not a live generative-AI service. The scoring/generation layer is intentionally deterministic while inventory, nutrition, cooking and data integrity are tested. A true AI service can be added later behind an API/backend once the core product behaviour is stable.
+For foods measured in g/ml, values are stored per 100 g/ml. Count/slice/pack foods are stored per unit.
 
-## Existing features retained
+Existing common foods receive a generic estimate on migration where one is available. Product-label values should take priority and can be edited in **My kitchen → Edit ingredient**.
 
-- Step-by-step Cooking Mode with concurrent timers.
-- Microwave timing based on 700 / 800 / 900 / 1000 W.
-- Editable ingredient quantities with live calorie/protein recalculation.
-- Exact pantry deductions.
-- Today log with Edit amounts, Undo and Delete.
-- Ingredient substitutions.
-- Fresh / Use soon / Very ripe-use today produce priority.
-- Pantry staples with measured seasoning guidance.
-- Automatic low-stock shopping and purchase/restock workflow.
-- Export/import backup.
+### Dynamic nutrition
+- Custom recipe nutrition is calculated from ingredient quantities.
+- Recipes cannot be saved if required ingredient nutrition is missing.
+- Ingredient quantity changes recalculate calories and protein in the meal workflow.
 
-## Run locally
+### Recipe scaling
+The meal screen can scale a recipe to **1, 2 or 3 servings**. Ingredient quantities and calorie/protein estimates scale with it. Exact ingredient quantities are still editable afterwards.
 
-Open this folder in VS Code and run `index.html` with Live Server. Keep using the same origin/port if you want to retain the existing localStorage test data.
+### Save Smart Planner meals
+Smart Planner meals now include **Save to My recipes** so a useful generated pantry combination can become a reusable personal recipe.
+
+## Data and compatibility
+v1.1 intentionally keeps the same browser local-storage key as v1.0, so existing pantry, shopping and history data should remain when the four code files are replaced and the same Live Server origin is used.
+
+Before replacing code, use **Targets & settings → Export my data** as an extra backup.
 
 ## Files
+- `index.html`
+- `styles.css`
+- `app.js`
+- `README.md`
 
-- `index.html` — interface structure
-- `styles.css` — visual design
-- `app.js` — inventory, smart ranking/generation, recipes, timers, cooking, shopping and log logic
-- `README.md` — project notes
+## Running locally
+Open the project folder in VS Code and run `index.html` using Live Server. Keep the same Live Server port/origin if you want the existing browser local storage to carry across.
 
-
-## v1.0 recommendation intelligence
-
-- Appetite now changes recommended portions, not only ranking.
-- Smart Planner shows up to three distinct recommendations: best match, alternative, and a lighter/third option.
-- Recommendations show what remains after the meal.
-- Use-food-soon priority explicitly reports when no food needs using soon.
-- Quickest priority identifies the fastest suitable option.
-- Meals already eaten today receive a repetition penalty unless urgent food-use considerations outweigh it.
-- Automatic meal selection is labelled clearly as time-of-day based.
-
-
-## v1.0 recommendation polish
-- Top recommendations now enforce meal diversity where possible, so two cottage-cheese variants do not dominate the three visible choices.
-- Recommendation roles are Best Match, Quick Alternative, and Different Option.
-- Quickest-priority rationale is surfaced before lower-value badges so the reason for the ranking is clear.
-- Different protein sources are explicitly identified in recommendation explanations.
-- Prototype/test wording has been removed from the main interface and replaced with product-style v1.0 presentation.
+## Important nutrition note
+Nutrition figures are planning estimates. For packaged foods, enter the nutrition from the actual product label. Generic estimates are provided only as a convenience for testing.

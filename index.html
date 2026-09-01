@@ -10,7 +10,7 @@
 <body>
   <header class="app-header">
     <div>
-      <p class="eyebrow">SMART KITCHEN PLANNER <span class="version-badge">v1.0</span></p>
+      <p class="eyebrow">SMART KITCHEN PLANNER <span class="version-badge">v1.1</span></p>
       <h1>Pantry Meal Planner</h1>
       <p class="subtle">Use what you already have, including pantry staples, hit your nutrition targets, and waste less food.</p>
     </div>
@@ -39,6 +39,7 @@
     <nav class="tabs" aria-label="App sections">
       <button class="tab active" data-tab="suggestions" type="button">Meal ideas</button>
       <button class="tab" data-tab="today" type="button">Today</button>
+      <button class="tab" data-tab="my-recipes" type="button">My recipes</button>
       <button class="tab" data-tab="inventory" type="button">My kitchen</button>
       <button class="tab" data-tab="shopping" type="button">Shopping</button>
       <button class="tab" data-tab="settings" type="button">Targets & settings</button>
@@ -128,6 +129,27 @@
         </div>
       </div>
       <div id="todayMealList" class="today-list"></div>
+    </section>
+
+    <section id="my-recipes" class="tab-panel">
+      <div class="section-heading">
+        <div>
+          <h2>My recipes</h2>
+          <p>Create your own meals from food in your kitchen. Nutrition is calculated from the ingredient records you save.</p>
+        </div>
+        <button id="addRecipeBtn" class="btn btn-primary" type="button">+ Create recipe</button>
+      </div>
+      <div class="recipe-toolbar">
+        <input id="recipeSearch" type="search" placeholder="Search my recipes" aria-label="Search my recipes" />
+        <select id="recipeTypeFilter" aria-label="Recipe type filter">
+          <option value="all">All meal types</option>
+          <option value="breakfast">Breakfast</option>
+          <option value="lunch">Lunch</option>
+          <option value="dinner">Dinner</option>
+          <option value="snack">Snack</option>
+        </select>
+      </div>
+      <div id="customRecipeCards" class="my-recipe-grid"></div>
     </section>
 
     <section id="inventory" class="tab-panel">
@@ -236,6 +258,72 @@
     </section>
   </main>
 
+  <dialog id="recipeDialog">
+    <form id="recipeForm" method="dialog" class="dialog-card wide recipe-builder-dialog">
+      <div class="dialog-head">
+        <div>
+          <p class="eyebrow">MY RECIPES</p>
+          <h2 id="recipeDialogTitle">Create recipe</h2>
+        </div>
+        <button class="icon-btn" value="cancel" aria-label="Close" type="submit">×</button>
+      </div>
+      <input id="recipeId" type="hidden" />
+      <div class="two-col">
+        <label>Recipe name
+          <input id="recipeName" type="text" required placeholder="e.g. Spicy chicken rice bowl" />
+        </label>
+        <label>Meal type
+          <select id="recipeType">
+            <option value="breakfast">Breakfast</option>
+            <option value="lunch">Lunch</option>
+            <option value="dinner" selected>Dinner</option>
+            <option value="snack">Snack</option>
+          </select>
+        </label>
+      </div>
+      <div class="two-col">
+        <label>Cooking time (minutes)
+          <input id="recipeTime" type="number" min="1" max="240" step="1" value="20" required />
+        </label>
+        <label>Main cooking method
+          <select id="recipeMethod">
+            <option value="Air fryer">Air fryer</option>
+            <option value="Microwave">Microwave</option>
+            <option value="Air fryer + microwave">Air fryer + microwave</option>
+            <option value="No cook">No cook</option>
+            <option value="Toaster">Toaster</option>
+            <option value="Hob — exception">Hob — exception</option>
+            <option value="Oven — exception">Oven — exception</option>
+          </select>
+        </label>
+      </div>
+
+      <div class="builder-section-head"><div><h3>Ingredients</h3><p class="hint">Choose foods already stored in My kitchen, then enter the amount for one serving.</p></div><button id="addRecipeIngredientBtn" class="btn btn-small btn-secondary" type="button">+ Add ingredient</button></div>
+      <div id="recipeIngredientRows" class="recipe-builder-rows"></div>
+
+      <div class="builder-section-head"><div><h3>Seasoning / pantry staples</h3><p class="hint">Optional. Add an exact amount such as 1 tsp, 1/2 tsp or 15 ml.</p></div><button id="addRecipeStapleBtn" class="btn btn-small btn-secondary" type="button">+ Add seasoning</button></div>
+      <div id="recipeStapleRows" class="recipe-builder-rows"></div>
+
+      <article class="recipe-nutrition-preview">
+        <div><span>Per serving</span><strong id="recipeCaloriesPreview">0 kcal</strong></div>
+        <div><span>Protein</span><strong id="recipeProteinPreview">0 g</strong></div>
+        <div><span>Carbs</span><strong id="recipeCarbsPreview">0 g</strong></div>
+        <div><span>Fat</span><strong id="recipeFatPreview">0 g</strong></div>
+        <div><span>Fibre</span><strong id="recipeFibrePreview">0 g</strong></div>
+      </article>
+      <p id="recipeNutritionWarning" class="builder-warning" hidden></p>
+
+      <label>How to make it — one step per line
+        <textarea id="recipeSteps" rows="7" required placeholder="Season the chicken...&#10;Air-fry at 180°C for 15–18 min...&#10;Microwave the vegetables for 4 min...&#10;Combine and serve."></textarea>
+      </label>
+
+      <div class="dialog-actions">
+        <button class="btn btn-ghost" value="cancel" type="submit">Cancel</button>
+        <button class="btn btn-primary" value="default" type="submit">Save recipe</button>
+      </div>
+    </form>
+  </dialog>
+
   <dialog id="ingredientDialog">
     <form id="ingredientForm" method="dialog" class="dialog-card">
       <div class="dialog-head">
@@ -283,6 +371,29 @@
           <option value="today">Very ripe / use today</option>
         </select>
       </label>
+      <details id="ingredientNutritionDetails" class="nutrition-details" open>
+        <summary>Nutrition data <span class="hint-inline">used for custom recipes</span></summary>
+        <p id="nutritionBasisHint" class="hint">Enter values per 100 g.</p>
+        <div class="nutrition-grid">
+          <label>Calories
+            <input id="ingredientCalories" type="number" min="0" step="0.1" placeholder="kcal" />
+          </label>
+          <label>Protein (g)
+            <input id="ingredientProtein" type="number" min="0" step="0.1" />
+          </label>
+          <label>Carbs (g)
+            <input id="ingredientCarbs" type="number" min="0" step="0.1" />
+          </label>
+          <label>Fat (g)
+            <input id="ingredientFat" type="number" min="0" step="0.1" />
+          </label>
+          <label>Fibre (g)
+            <input id="ingredientFibre" type="number" min="0" step="0.1" />
+          </label>
+        </div>
+        <div class="inline-actions"><button id="ingredientUseGeneric" class="btn btn-small btn-secondary" type="button">Use generic estimate</button><span id="ingredientNutritionStatus" class="hint"></span></div>
+        <p class="hint">Use the product label when you have one. Generic estimates are only a starting point and can be replaced at any time.</p>
+      </details>
       <label class="check-line"><input id="ingredientStaple" type="checkbox" /> Pantry staple — track simply as <strong>in stock / out</strong> (salt, pepper, spices, sauces, etc.)</label>
       <p class="hint">Pantry staples are not deducted gram-by-gram when you cook. Mark them out when you run out.</p>
       <label class="check-line"><input id="ingredientApprox" type="checkbox" /> Quantity is only an estimate</label>

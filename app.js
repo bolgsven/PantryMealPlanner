@@ -62,6 +62,7 @@ const defaultState = {
   ],
   shopping: [],
   history: [],
+  customRecipes: [],
 };
 
 const recipes = [
@@ -263,18 +264,77 @@ const nutritionCatalog = {
   "passata": { unit: "g", caloriesPer100: 30, proteinPer100: 1.5 },
 };
 
-function nutritionForAmount(key, unit, qty) {
+const nutritionMacroExtras = {
+  "cottage-cheese": { carbs: 3.5, fat: 1.0, fibre: 0 },
+  "wholemeal-bread": { carbsPerUnit: 17, fatPerUnit: 1.2, fibrePerUnit: 2.5 },
+  "lettuce": { carbs: 2.9, fat: 0.2, fibre: 1.3 },
+  "red-onion": { carbsPerUnit: 10, fatPerUnit: 0.1, fibrePerUnit: 1.9 },
+  "onion": { carbsPerUnit: 10, fatPerUnit: 0.1, fibrePerUnit: 1.9 },
+  "oats": { carbs: 60, fat: 7, fibre: 10 },
+  "greek-yoghurt": { carbs: 4, fat: 0.4, fibre: 0 },
+  "frozen-fruit": { carbs: 10, fat: 0.4, fibre: 4 },
+  "milk": { carbs: 4.8, fat: 1.7, fibre: 0 },
+  "eggs": { carbsPerUnit: 0.4, fatPerUnit: 4.8, fibrePerUnit: 0 },
+  "banana": { carbsPerUnit: 27, fatPerUnit: 0.4, fibrePerUnit: 3.1 },
+  "cheese-slice": { carbsPerUnit: 0.5, fatPerUnit: 5.5, fibrePerUnit: 0 },
+  "chicken-breast": { carbs: 0, fat: 2.6, fibre: 0 },
+  "turkey-breast": { carbs: 0, fat: 2.0, fibre: 0 },
+  "rice": { carbs: 78, fat: 0.8, fibre: 1.3 },
+  "spaghetti": { carbs: 72, fat: 1.5, fibre: 3.2 },
+  "frozen-spinach": { carbs: 1.6, fat: 0.4, fibre: 2.4 },
+  "frozen-mixed-veg": { carbs: 7, fat: 0.5, fibre: 4 },
+  "beef-mince-5": { carbs: 0, fat: 5, fibre: 0 },
+  "passata": { carbs: 4.5, fat: 0.2, fibre: 1.5 },
+};
+
+function catalogNutritionRecord(key, unit) {
   const info = nutritionCatalog[key];
-  if (!info || info.unit !== unit || !Number.isFinite(Number(qty))) return { calories: 0, protein: 0, known: false };
+  if (!info || info.unit !== unit) return null;
+  const extra = nutritionMacroExtras[key] || {};
   if (unit === "g" || unit === "ml") {
-    return { calories: (Number(qty) / 100) * info.caloriesPer100, protein: (Number(qty) / 100) * info.proteinPer100, known: true };
+    return {
+      basis: "per100", calories: Number(info.caloriesPer100) || 0, protein: Number(info.proteinPer100) || 0,
+      carbs: Number(extra.carbs) || 0, fat: Number(extra.fat) || 0, fibre: Number(extra.fibre) || 0,
+      source: "generic",
+    };
   }
-  return { calories: Number(qty) * info.caloriesPerUnit, protein: Number(qty) * info.proteinPerUnit, known: true };
+  return {
+    basis: "perUnit", calories: Number(info.caloriesPerUnit) || 0, protein: Number(info.proteinPerUnit) || 0,
+    carbs: Number(extra.carbsPerUnit) || 0, fat: Number(extra.fatPerUnit) || 0, fibre: Number(extra.fibrePerUnit) || 0,
+    source: "generic",
+  };
+}
+
+function nutritionRecordFor(key, unit) {
+  const item = typeof state !== "undefined" ? state.inventory?.find((x) => x.key === key && x.unit === unit) : null;
+  if (item?.nutrition && Number.isFinite(Number(item.nutrition.calories)) && Number.isFinite(Number(item.nutrition.protein))) return item.nutrition;
+  return catalogNutritionRecord(key, unit);
+}
+
+function nutritionForAmount(key, unit, qty) {
+  const info = nutritionRecordFor(key, unit);
+  const amount = Number(qty);
+  if (!info || !Number.isFinite(amount)) return { calories: 0, protein: 0, carbs: 0, fat: 0, fibre: 0, known: false };
+  const factor = info.basis === "per100" ? amount / 100 : amount;
+  return {
+    calories: factor * (Number(info.calories) || 0), protein: factor * (Number(info.protein) || 0),
+    carbs: factor * (Number(info.carbs) || 0), fat: factor * (Number(info.fat) || 0), fibre: factor * (Number(info.fibre) || 0), known: true,
+  };
 }
 
 function nutritionDelta(key, unit, qtyDelta) {
   const n = nutritionForAmount(key, unit, qtyDelta);
-  return { calories: n.calories, protein: n.protein };
+  return { calories: n.calories, protein: n.protein, carbs: n.carbs, fat: n.fat, fibre: n.fibre };
+}
+
+function nutritionForIngredients(ingredients) {
+  const totals = { calories: 0, protein: 0, carbs: 0, fat: 0, fibre: 0, unknown: [] };
+  (ingredients || []).forEach((ing) => {
+    const n = nutritionForAmount(ing.key, ing.unit, Number(ing.qty));
+    if (!n.known) totals.unknown.push(ing.name || ing.key);
+    totals.calories += n.calories; totals.protein += n.protein; totals.carbs += n.carbs; totals.fat += n.fat; totals.fibre += n.fibre;
+  });
+  return totals;
 }
 
 const substitutions = {
@@ -353,7 +413,13 @@ function migrateState(parsed) {
     if (typeof item.staple !== "boolean") item.staple = item.unit === "stock";
     if (!item.freshness) item.freshness = "auto";
     if (item.key === "banana" && item.location === "other") item.location = "counter";
+    if (!item.staple && !item.nutrition) {
+      const generic = catalogNutritionRecord(item.key, item.unit);
+      if (generic) item.nutrition = generic;
+    }
   });
+  parsed.customRecipes = Array.isArray(parsed.customRecipes) ? parsed.customRecipes : [];
+  parsed.customRecipes = parsed.customRecipes.map((recipe) => ({ ...recipe, source: "custom", baseServings: 1 }));
   const defaultStaples = defaultState.inventory.filter((item) => item.staple);
   defaultStaples.forEach((staple) => {
     if (!parsed.inventory.some((item) => item.key === staple.key)) parsed.inventory.push(structuredClone(staple));
@@ -382,21 +448,21 @@ function migrateState(parsed) {
       ingredientDetails: Array.isArray(entry.ingredientDetails) ? entry.ingredientDetails : perServingDeductions.map((x) => ({ ...x, qty: Number(x.qty) * servings })),
     };
   });
-  parsed.version = "0.10";
+  parsed.version = "1.1";
   return parsed;
 }
 
 function loadState() {
   try {
     const raw = localStorage.getItem(STORAGE_KEY);
-    if (!raw) return structuredClone(defaultState);
+    if (!raw) return migrateState(structuredClone(defaultState));
     const parsed = migrateState(JSON.parse(raw));
     if (!parsed.daily || parsed.daily.date !== todayISO()) {
       parsed.daily = { date: todayISO(), calories: 0, protein: 0 };
     }
     return parsed;
   } catch {
-    return structuredClone(defaultState);
+    return migrateState(structuredClone(defaultState));
   }
 }
 
@@ -613,21 +679,23 @@ function buildGuidedSteps(recipe, ingredients, fallbackSteps) {
   }
 }
 
-function resolveMeal(recipe, selections = {}, amounts = {}) {
-  let calories = recipe.calories;
-  let protein = recipe.protein;
+function resolveMeal(recipe, selections = {}, amounts = {}, servings = 1) {
+  const scale = Math.max(0.25, Number(servings) || 1);
+  let calories = recipe.calories * scale;
+  let protein = recipe.protein * scale;
   const substitutionNotes = [];
   const steps = [...recipe.steps];
   const resolvedIngredients = recipe.ingredients.map((req) => {
+    const scaledReq = { ...req, qty: Number(req.qty) * scale };
     const selectedKey = selections[req.key];
     let resolved;
-    let baseQty = req.qty;
+    let baseQty = scaledReq.qty;
     if (!selectedKey) {
-      resolved = { ...req, originalKey: req.key, originalName: req.name, substituted: false };
+      resolved = { ...scaledReq, originalKey: req.key, originalName: req.name, substituted: false };
     } else {
-      const candidate = substitutionCandidatesFor(req).find((x) => x.key === selectedKey);
+      const candidate = substitutionCandidatesFor(scaledReq).find((x) => x.key === selectedKey);
       if (!candidate) {
-        resolved = { ...req, originalKey: req.key, originalName: req.name, substituted: false };
+        resolved = { ...scaledReq, originalKey: req.key, originalName: req.name, substituted: false };
       } else {
         calories += Number(candidate.caloriesDelta || 0);
         protein += Number(candidate.proteinDelta || 0);
@@ -669,7 +737,7 @@ function resolveMeal(recipe, selections = {}, amounts = {}) {
   // Keep any explicit amount references in the written steps aligned with the editable quantities.
   resolvedIngredients.forEach((ing) => {
     const original = recipe.ingredients.find((x) => x.key === ing.originalKey);
-    if (!original || original.unit !== ing.unit || original.qty === ing.qty) return;
+    if (!original || original.unit !== ing.unit || Number(original.qty) === ing.qty) return;
     const escaped = String(original.qty).replace('.', '\\.');
     const unitPattern = ing.unit === 'g' || ing.unit === 'ml' ? `\\s*${ing.unit}` : '';
     const re = new RegExp(`${escaped}${unitPattern}`, 'g');
@@ -689,6 +757,7 @@ function resolveMeal(recipe, selections = {}, amounts = {}) {
     steps: guidedSteps,
     selections: { ...selections },
     amounts: { ...amounts },
+    servings: scale,
   };
 }
 
@@ -863,7 +932,8 @@ function startCookingMode(recipeId) {
   if (!recipe) return;
   const selections = activeMealContext?.recipeId === recipeId ? activeMealContext.selections : {};
   const amounts = activeMealContext?.recipeId === recipeId ? activeMealContext.amounts : {};
-  const resolved = resolveMeal(recipe, selections, amounts);
+  const servings = activeMealContext?.recipeId === recipeId ? (activeMealContext.servings || 1) : 1;
+  const resolved = resolveMeal(recipe, selections, amounts, servings);
   const availability = availabilityForIngredients(resolved.ingredients);
   if (!availability.complete) return showToast("Add the missing ingredients before starting cooking mode.");
   cookingModeState = {
@@ -1462,7 +1532,7 @@ function openSmartRecommendation(index) {
   if (!candidate) return;
   const recipe = recipes.find((r) => r.id === candidate.recipe.id);
   if (!recipe) return;
-  activeMealContext = { recipeId: recipe.id, selections: {}, amounts: { ...candidate.amounts } };
+  activeMealContext = { recipeId: recipe.id, selections: {}, amounts: { ...candidate.amounts }, servings: 1 };
   renderActiveMealDialog();
   document.getElementById("mealDialog").showModal();
 }
@@ -1486,6 +1556,7 @@ function remainingProtein() {
 }
 
 function renderAll() {
+  refreshCustomRecipes();
   if (!state.daily || state.daily.date !== todayISO()) {
     state.daily = { date: todayISO(), calories: 0, protein: 0 };
     saveState();
@@ -1495,6 +1566,7 @@ function renderAll() {
   renderSmartRecommendation();
   renderMeals();
   renderToday();
+  renderCustomRecipes();
   renderInventory();
   renderShopping();
   renderSettings();
@@ -1556,6 +1628,7 @@ function renderToday() {
 }
 
 function renderMeals() {
+  refreshCustomRecipes();
   refreshSmartRecipes();
   const smartOptions = smartPlannerOptions();
   const typeFilter = document.getElementById("mealTypeFilter").value;
@@ -1629,7 +1702,7 @@ function renderInventory() {
       : `<div class="qty-controls"><button data-adjust="${item.id}" data-delta="-${step}" aria-label="Reduce ${escapeHTML(item.name)}">−</button><span>${formatQty(item.qty)} ${escapeHTML(item.unit)}</span><button data-adjust="${item.id}" data-delta="${step}" aria-label="Increase ${escapeHTML(item.name)}">+</button></div>`;
     return `
       <tr>
-        <td><strong>${escapeHTML(item.name)}</strong>${item.staple ? `<br><small>pantry staple</small>` : (item.approx ? `<br><small>quantity estimate</small>` : "")}</td>
+        <td><strong>${escapeHTML(item.name)}</strong>${item.staple ? `<br><small>pantry staple</small>` : `${item.approx ? `<br><small>quantity estimate</small>` : ""}${item.nutrition ? `<br><small class="nutrition-ready">nutrition ready</small>` : `<br><small class="nutrition-missing">nutrition missing</small>`}`}</td>
         <td>${amountControl}</td>
         <td>${capitalise(item.location)}</td>
         <td>${item.freshness === "today" ? "Use today" : item.freshness === "soon" ? "Use soon" : item.freshness === "fresh" ? "Fresh" : (item.expiry || "—")}</td>
@@ -1732,6 +1805,7 @@ function savePurchaseFromForm() {
       item = {
         id: uid(), key, name, qty: 0, unit, location, expiry: "", freshness: "auto", approx: false,
         lowThreshold: unit === "count" || unit === "slice" ? 2 : 100, staple: false,
+        nutrition: catalogNutritionRecord(key, unit),
       };
       state.inventory.push(item);
     }
@@ -1768,7 +1842,14 @@ function openIngredientDialog(item = null) {
   document.getElementById("ingredientFreshness").value = item?.freshness || "auto";
   document.getElementById("ingredientStaple").checked = item?.staple ?? false;
   document.getElementById("ingredientApprox").checked = item?.approx ?? false;
+  const record = item?.nutrition || catalogNutritionRecord(item?.key || normaliseKey(item?.name || ""), item?.unit || "g") || {};
+  document.getElementById("ingredientCalories").value = record.calories ?? "";
+  document.getElementById("ingredientProtein").value = record.protein ?? "";
+  document.getElementById("ingredientCarbs").value = record.carbs ?? "";
+  document.getElementById("ingredientFat").value = record.fat ?? "";
+  document.getElementById("ingredientFibre").value = record.fibre ?? "";
   syncStapleForm();
+  syncIngredientNutritionForm();
   document.getElementById("ingredientDialog").showModal();
 }
 
@@ -1777,6 +1858,7 @@ function syncStapleForm() {
   const qtyEl = document.getElementById("ingredientQty");
   const unitEl = document.getElementById("ingredientUnit");
   const locationEl = document.getElementById("ingredientLocation");
+  document.getElementById("ingredientNutritionDetails").hidden = staple;
   if (staple) {
     if (!qtyEl.value || Number(qtyEl.value) <= 0) qtyEl.value = 1;
     unitEl.value = "stock";
@@ -1798,14 +1880,15 @@ function saveIngredientFromForm() {
   const expiry = document.getElementById("ingredientExpiry").value;
   const freshness = staple ? "auto" : document.getElementById("ingredientFreshness").value;
   const approx = document.getElementById("ingredientApprox").checked;
+  const nutrition = staple ? null : readIngredientNutritionForm(unit);
   if (!name || Number.isNaN(qty) || qty < 0) return;
   if (id) {
     const item = state.inventory.find((x) => x.id === id);
     if (!item) return;
-    Object.assign(item, { name, qty, unit, location, expiry, freshness, approx, staple, lowThreshold: staple ? 0 : (unit === "count" || unit === "slice" ? 2 : 100) });
+    Object.assign(item, { name, qty, unit, location, expiry, freshness, approx, staple, nutrition, lowThreshold: staple ? 0 : (unit === "count" || unit === "slice" ? 2 : 100) });
     if (!item.key) item.key = normaliseKey(name);
   } else {
-    state.inventory.push({ id: uid(), key: normaliseKey(name), name, qty, unit, location, expiry, freshness, approx, staple, lowThreshold: staple ? 0 : (unit === "count" || unit === "slice" ? 2 : 100) });
+    state.inventory.push({ id: uid(), key: normaliseKey(name), name, qty, unit, location, expiry, freshness, approx, staple, nutrition, lowThreshold: staple ? 0 : (unit === "count" || unit === "slice" ? 2 : 100) });
   }
   saveState();
   renderAll();
@@ -1823,7 +1906,7 @@ function openMeal(recipeId) {
   refreshSmartRecipes();
   const recipe = recipes.find((r) => r.id === recipeId);
   if (!recipe) return;
-  activeMealContext = { recipeId, selections: {}, amounts: {} };
+  activeMealContext = { recipeId, selections: {}, amounts: {}, servings: 1 };
   renderActiveMealDialog();
   document.getElementById("mealDialog").showModal();
 }
@@ -1832,7 +1915,7 @@ function renderActiveMealDialog() {
   if (!activeMealContext) return;
   const recipe = recipes.find((r) => r.id === activeMealContext.recipeId);
   if (!recipe) return;
-  const resolved = resolveMeal(recipe, activeMealContext.selections, activeMealContext.amounts);
+  const resolved = resolveMeal(recipe, activeMealContext.selections, activeMealContext.amounts, activeMealContext.servings || 1);
   const availability = availabilityForIngredients(resolved.ingredients);
   const missingCount = availability.details.filter((d) => !d.enough).length;
   const stapleInfo = stapleAvailability(recipe);
@@ -1878,16 +1961,17 @@ function renderActiveMealDialog() {
 
   document.getElementById("mealDialogContent").innerHTML = `
     <div id="mealLiveNutrition" class="live-nutrition"><span><strong data-live-calories>${resolved.calories}</strong> kcal</span><span><strong data-live-protein>${resolved.protein}</strong> g protein</span><span>${escapeHTML(recipe.time)}</span></div>
-    <div class="meal-editor-toolbar"><p class="hint">Suggested amounts are only a starting point. Change grams, ml, slices or counts before cooking.</p><button class="btn btn-small btn-ghost" data-reset-meal-amounts type="button">Reset suggested amounts</button></div>
+    <div class="meal-editor-toolbar v11"><p class="hint">Suggested amounts are only a starting point. Change grams, ml, slices or counts before cooking.</p><label class="serving-control">Scale recipe <select data-meal-servings><option value="1" ${(activeMealContext.servings || 1) === 1 ? "selected" : ""}>1 serving</option><option value="2" ${(activeMealContext.servings || 1) === 2 ? "selected" : ""}>2 servings</option><option value="3" ${(activeMealContext.servings || 1) === 3 ? "selected" : ""}>3 servings</option></select></label><button class="btn btn-small btn-ghost" data-reset-meal-amounts type="button">Reset suggested amounts</button></div>
     ${resolved.substitutionNotes.length ? `<div class="substitution-change"><strong>Adjusted nutrition:</strong> calories and protein have been recalculated for your substitution${resolved.substitutionNotes.length === 1 ? "" : "s"}.</div>` : ""}
     <h3>Ingredients</h3>
     <div class="meal-amount-editor">${ingredientHTML}${(recipe.optional || []).map((d) => `<div class="ingredient-line"><span>Optional · ${escapeHTML(d.name)}</span><strong>${formatQty(d.qty)} ${escapeHTML(d.unit)}</strong></div>`).join("")}</div>
-    ${stapleInfo.length ? `<h3>Seasoning guide</h3><p class="hint">Suggested amounts are for 1 serving. Pantry staples stay tracked as in stock / out rather than being deducted each time.</p><div class="ingredient-list">${stapleInfo.map((staple) => `<div class="ingredient-line ${staple.inStock ? "" : "missing"}"><span>${staple.inStock ? "✓" : "○"} ${escapeHTML(staple.name)}${staple.amount ? ` <small class="seasoning-amount">· ${escapeHTML(staple.amount)}</small>` : ""}</span><strong>${staple.inStock ? "In stock" : "Out / not listed"}</strong></div>`).join("")}</div>` : ""}
+    ${stapleInfo.length ? `<h3>Seasoning guide</h3><p class="hint">Suggested seasoning amounts are per serving${(activeMealContext.servings || 1) > 1 ? ` — multiply them by ${activeMealContext.servings}` : ""}. Pantry staples stay tracked as in stock / out rather than being deducted each time.</p><div class="ingredient-list">${stapleInfo.map((staple) => `<div class="ingredient-line ${staple.inStock ? "" : "missing"}"><span>${staple.inStock ? "✓" : "○"} ${escapeHTML(staple.name)}${staple.amount ? ` <small class="seasoning-amount">· ${escapeHTML(staple.amount)}</small>` : ""}</span><strong>${staple.inStock ? "In stock" : "Out / not listed"}</strong></div>`).join("")}</div>` : ""}
     ${resolved.substitutionNotes.length ? `<h3>Substitution changes</h3>${resolved.substitutionNotes.map((note) => `<div class="substitution-change">${escapeHTML(note)}</div>`).join("")}` : ""}
     <h3>How to make it</h3>
     ${recipe.methods.some((m) => m.toLowerCase().includes("microwave")) ? `<p class="hint"><strong>Microwave guide: ${Number(state.preferences?.microwaveWatts) || 800} W.</strong> Times are starting guides; use the food pack instructions when they differ.</p>` : ""}
     <ol class="instructions">${resolved.steps.map((step) => `<li>${escapeHTML(step)}</li>`).join("")}</ol>
     ${statusHTML}
+    ${recipe.source === "smart" ? `<div class="save-smart-note"><div><strong>Like this Smart Planner meal?</strong><br><small>Save the current ingredients and quantities as your own reusable recipe.</small></div><button class="btn btn-secondary" data-save-smart-recipe type="button">Save to My recipes</button></div>` : ""}
     <div class="dialog-actions">
       ${!availability.complete ? `<button class="btn btn-secondary" data-add-missing="${recipe.id}" type="button">Add missing to shopping</button>` : ""}
       ${missingStaples.length ? `<button class="btn btn-secondary" data-add-staples="${recipe.id}" type="button">Add missing staples</button>` : ""}
@@ -1900,7 +1984,8 @@ function addMissingToShopping(recipeId) {
   if (!recipe) return;
   const selections = activeMealContext?.recipeId === recipeId ? activeMealContext.selections : {};
   const amounts = activeMealContext?.recipeId === recipeId ? activeMealContext.amounts : {};
-  const resolved = resolveMeal(recipe, selections, amounts);
+  const servings = activeMealContext?.recipeId === recipeId ? (activeMealContext.servings || 1) : 1;
+  const resolved = resolveMeal(recipe, selections, amounts, servings);
   const availability = availabilityForIngredients(resolved.ingredients);
   availability.details.filter((d) => !d.enough).forEach((d) => {
     const existing = state.shopping.find((item) => item.key === d.key && item.unit === d.unit);
@@ -1928,7 +2013,8 @@ function cookRecipe(recipeId) {
   if (!recipe) return;
   const selections = activeMealContext?.recipeId === recipeId ? activeMealContext.selections : {};
   const amounts = activeMealContext?.recipeId === recipeId ? activeMealContext.amounts : {};
-  const resolved = resolveMeal(recipe, selections, amounts);
+  const servings = activeMealContext?.recipeId === recipeId ? (activeMealContext.servings || 1) : 1;
+  const resolved = resolveMeal(recipe, selections, amounts, servings);
   const availability = availabilityForIngredients(resolved.ingredients);
   if (!availability.complete) return showToast("You are still missing ingredients for this meal.");
 
@@ -2186,7 +2272,7 @@ function moveBoughtToKitchen(shoppingId) {
   if (existing && existing.unit === s.unit) {
     existing.qty = s.unit === "stock" ? 1 : existing.qty + s.qty;
   } else {
-    state.inventory.push({ id: uid(), key: s.key, name: s.name, qty: s.unit === "stock" ? 1 : s.qty, unit: s.unit, location: s.unit === "stock" ? "cupboard" : guessLocation(s.name), expiry: "", freshness: "auto", approx: false, lowThreshold: s.unit === "stock" ? 0 : (s.unit === "count" || s.unit === "slice" ? 2 : 100), staple: s.unit === "stock" || Boolean(s.staple) });
+    state.inventory.push({ id: uid(), key: s.key, name: s.name, qty: s.unit === "stock" ? 1 : s.qty, unit: s.unit, location: s.unit === "stock" ? "cupboard" : guessLocation(s.name), expiry: "", freshness: "auto", approx: false, lowThreshold: s.unit === "stock" ? 0 : (s.unit === "count" || s.unit === "slice" ? 2 : 100), staple: s.unit === "stock" || Boolean(s.staple), nutrition: s.unit === "stock" ? null : catalogNutritionRecord(s.key, s.unit) });
   }
   state.shopping = state.shopping.filter((x) => x.id !== shoppingId);
   saveState();
@@ -2215,6 +2301,232 @@ function showToast(message) {
   toast.classList.add("show");
   clearTimeout(showToast.timer);
   showToast.timer = setTimeout(() => toast.classList.remove("show"), 2600);
+}
+
+
+// ---------- v1.1: ingredient nutrition + custom recipes ----------
+let recipeDraftIngredients = [];
+let recipeDraftStaples = [];
+
+function refreshCustomRecipes() {
+  for (let i = recipes.length - 1; i >= 0; i -= 1) {
+    if (recipes[i].source === "custom") recipes.splice(i, 1);
+  }
+  (state.customRecipes || []).forEach((recipe) => recipes.push(structuredClone({ ...recipe, source: "custom" })));
+}
+
+function syncIngredientNutritionForm() {
+  const staple = document.getElementById("ingredientStaple")?.checked;
+  if (staple) return;
+  const unit = document.getElementById("ingredientUnit").value;
+  const basis = unit === "g" || unit === "ml" ? "per100" : "perUnit";
+  const label = basis === "per100" ? `per 100 ${unit}` : `per 1 ${unit}`;
+  document.getElementById("nutritionBasisHint").textContent = `Enter nutrition ${label}. Use the product label when available.`;
+  const cal = document.getElementById("ingredientCalories").value;
+  const protein = document.getElementById("ingredientProtein").value;
+  const status = document.getElementById("ingredientNutritionStatus");
+  status.textContent = cal !== "" && protein !== "" ? "Nutrition ready ✓" : "Calories and protein are needed for recipe calculations.";
+  status.className = cal !== "" && protein !== "" ? "hint nutrition-ready" : "hint nutrition-missing";
+}
+
+function readIngredientNutritionForm(unit) {
+  const values = {
+    calories: document.getElementById("ingredientCalories").value,
+    protein: document.getElementById("ingredientProtein").value,
+    carbs: document.getElementById("ingredientCarbs").value,
+    fat: document.getElementById("ingredientFat").value,
+    fibre: document.getElementById("ingredientFibre").value,
+  };
+  if (values.calories === "" && values.protein === "" && values.carbs === "" && values.fat === "" && values.fibre === "") return null;
+  return {
+    basis: unit === "g" || unit === "ml" ? "per100" : "perUnit",
+    calories: Number(values.calories) || 0,
+    protein: Number(values.protein) || 0,
+    carbs: Number(values.carbs) || 0,
+    fat: Number(values.fat) || 0,
+    fibre: Number(values.fibre) || 0,
+    source: "custom",
+  };
+}
+
+function fillGenericIngredientNutrition() {
+  const name = document.getElementById("ingredientName").value.trim();
+  const key = normaliseKey(name);
+  const unit = document.getElementById("ingredientUnit").value;
+  const record = catalogNutritionRecord(key, unit);
+  if (!record) return showToast("No built-in generic estimate matches this ingredient. Enter the product-label values instead.");
+  document.getElementById("ingredientCalories").value = record.calories;
+  document.getElementById("ingredientProtein").value = record.protein;
+  document.getElementById("ingredientCarbs").value = record.carbs;
+  document.getElementById("ingredientFat").value = record.fat;
+  document.getElementById("ingredientFibre").value = record.fibre;
+  syncIngredientNutritionForm();
+  showToast("Generic nutrition estimate loaded. Replace it with the packet label when possible.");
+}
+
+function recipeIngredientOptions(selectedKey = "") {
+  return state.inventory.filter((x) => !x.staple).sort((a,b) => a.name.localeCompare(b.name)).map((item) =>
+    `<option value="${escapeHTML(item.key)}" ${item.key === selectedKey ? "selected" : ""}>${escapeHTML(item.name)} · ${formatQty(item.qty)} ${escapeHTML(item.unit)}${item.nutrition ? " · nutrition ✓" : " · nutrition needed"}</option>`
+  ).join("");
+}
+
+function recipeStapleOptions(selectedKey = "") {
+  return state.inventory.filter((x) => x.staple).sort((a,b) => a.name.localeCompare(b.name)).map((item) =>
+    `<option value="${escapeHTML(item.key)}" ${item.key === selectedKey ? "selected" : ""}>${escapeHTML(item.name)}${item.qty > 0 ? " · in stock" : " · out"}</option>`
+  ).join("");
+}
+
+function normaliseRecipeDraftIngredient(row) {
+  const item = findInventory(row.key);
+  if (!item) return row;
+  return { key: item.key, name: item.name, qty: Number(row.qty) || (item.unit === "g" || item.unit === "ml" ? 100 : 1), unit: item.unit };
+}
+
+function renderRecipeBuilderRows() {
+  const ingredientWrap = document.getElementById("recipeIngredientRows");
+  const stapleWrap = document.getElementById("recipeStapleRows");
+  if (!ingredientWrap || !stapleWrap) return;
+  if (!recipeDraftIngredients.length) ingredientWrap.innerHTML = `<div class="empty-state compact">No ingredients yet. Add at least one food from My kitchen.</div>`;
+  else ingredientWrap.innerHTML = recipeDraftIngredients.map((row, index) => {
+    const item = findInventory(row.key);
+    return `<div class="recipe-builder-row" data-recipe-ingredient-row="${index}">
+      <select data-recipe-ingredient-key="${index}">${recipeIngredientOptions(row.key)}</select>
+      <input data-recipe-ingredient-qty="${index}" type="number" min="0.01" step="${amountStep(row.unit)}" value="${formatQty(row.qty)}" aria-label="Ingredient quantity" />
+      <span class="recipe-builder-unit">${escapeHTML(row.unit)}</span>
+      <button class="recipe-builder-remove" data-remove-recipe-ingredient="${index}" type="button">Remove</button>
+      ${item?.nutrition ? "" : `<small class="nutrition-missing">Add nutrition to ${escapeHTML(row.name)} in My kitchen for accurate totals.</small>`}
+    </div>`;
+  }).join("");
+  if (!recipeDraftStaples.length) stapleWrap.innerHTML = `<div class="empty-state compact">No seasonings added.</div>`;
+  else stapleWrap.innerHTML = recipeDraftStaples.map((row, index) => `<div class="recipe-builder-row staple-row" data-recipe-staple-row="${index}">
+    <select data-recipe-staple-key="${index}">${recipeStapleOptions(row.key)}</select>
+    <input data-recipe-staple-amount="${index}" type="text" value="${escapeHTML(row.amount || "")}" placeholder="e.g. 1 tsp" />
+    <button class="recipe-builder-remove" data-remove-recipe-staple="${index}" type="button">Remove</button>
+  </div>`).join("");
+  updateRecipeNutritionPreview();
+}
+
+function updateRecipeNutritionPreview() {
+  const totals = nutritionForIngredients(recipeDraftIngredients);
+  document.getElementById("recipeCaloriesPreview").textContent = `${Math.round(totals.calories)} kcal`;
+  document.getElementById("recipeProteinPreview").textContent = `${formatQty(totals.protein)} g`;
+  document.getElementById("recipeCarbsPreview").textContent = `${formatQty(totals.carbs)} g`;
+  document.getElementById("recipeFatPreview").textContent = `${formatQty(totals.fat)} g`;
+  document.getElementById("recipeFibrePreview").textContent = `${formatQty(totals.fibre)} g`;
+  const warning = document.getElementById("recipeNutritionWarning");
+  warning.hidden = totals.unknown.length === 0;
+  warning.textContent = totals.unknown.length ? `Nutrition is incomplete for: ${[...new Set(totals.unknown)].join(", ")}. Edit those ingredients in My kitchen before saving this recipe.` : "";
+}
+
+function openRecipeDialog(recipe = null) {
+  document.getElementById("recipeDialogTitle").textContent = recipe ? "Edit recipe" : "Create recipe";
+  document.getElementById("recipeId").value = recipe?.id || "";
+  document.getElementById("recipeName").value = recipe?.name || "";
+  document.getElementById("recipeType").value = recipe?.type || "dinner";
+  document.getElementById("recipeTime").value = parseInt(recipe?.time, 10) || 20;
+  document.getElementById("recipeMethod").value = recipe?.methods?.[0] || "Air fryer";
+  document.getElementById("recipeSteps").value = (recipe?.steps || []).join("\n");
+  recipeDraftIngredients = (recipe?.ingredients || []).map((x) => ({ key: x.key, name: x.name, qty: Number(x.qty), unit: x.unit }));
+  recipeDraftStaples = (recipe?.staples || []).map((x) => ({ key: x.key, name: x.name, amount: x.amount || "" }));
+  renderRecipeBuilderRows();
+  document.getElementById("recipeDialog").showModal();
+}
+
+function readRecipeBuilderFromDOM() {
+  recipeDraftIngredients = recipeDraftIngredients.map((row, index) => {
+    const key = document.querySelector(`[data-recipe-ingredient-key="${index}"]`)?.value || row.key;
+    const item = findInventory(key);
+    const qty = Number(document.querySelector(`[data-recipe-ingredient-qty="${index}"]`)?.value) || row.qty;
+    return item ? { key: item.key, name: item.name, qty, unit: item.unit } : row;
+  });
+  recipeDraftStaples = recipeDraftStaples.map((row, index) => {
+    const key = document.querySelector(`[data-recipe-staple-key="${index}"]`)?.value || row.key;
+    const item = findInventory(key);
+    const amount = document.querySelector(`[data-recipe-staple-amount="${index}"]`)?.value.trim() || "";
+    return item ? { key: item.key, name: item.name, amount } : row;
+  });
+}
+
+function saveCustomRecipeFromForm() {
+  readRecipeBuilderFromDOM();
+  const name = document.getElementById("recipeName").value.trim();
+  const type = document.getElementById("recipeType").value;
+  const timeMinutes = Number(document.getElementById("recipeTime").value);
+  const method = document.getElementById("recipeMethod").value;
+  const steps = document.getElementById("recipeSteps").value.split(/\n+/).map((x) => x.trim()).filter(Boolean);
+  if (!name || !recipeDraftIngredients.length || !steps.length || !Number.isFinite(timeMinutes) || timeMinutes <= 0) return false;
+  const totals = nutritionForIngredients(recipeDraftIngredients);
+  if (totals.unknown.length) {
+    alert(`Add nutrition data in My kitchen before saving this recipe:\n\n${[...new Set(totals.unknown)].join("\n")}`);
+    return false;
+  }
+  const id = document.getElementById("recipeId").value;
+  const existing = state.customRecipes.find((x) => x.id === id);
+  const recipe = {
+    id: existing?.id || `custom-${uid()}`,
+    name, type, time: `${Math.round(timeMinutes)} min`, methods: [method], source: "custom", baseServings: 1,
+    calories: Math.round(totals.calories), protein: Math.round(totals.protein * 10) / 10,
+    carbs: Math.round(totals.carbs * 10) / 10, fat: Math.round(totals.fat * 10) / 10, fibre: Math.round(totals.fibre * 10) / 10,
+    ingredients: recipeDraftIngredients.map((x) => ({ ...x })), staples: recipeDraftStaples.map((x) => ({ ...x })), steps,
+    createdAt: existing?.createdAt || new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  if (existing) Object.assign(existing, recipe);
+  else state.customRecipes.unshift(recipe);
+  saveState(); refreshCustomRecipes(); renderAll(); showToast(`${name} saved to My recipes.`); return true;
+}
+
+function duplicateCustomRecipe(id) {
+  const recipe = state.customRecipes.find((x) => x.id === id);
+  if (!recipe) return;
+  const copy = structuredClone(recipe);
+  copy.id = `custom-${uid()}`; copy.name = `${recipe.name} — copy`; copy.createdAt = new Date().toISOString(); copy.updatedAt = copy.createdAt;
+  state.customRecipes.unshift(copy); saveState(); renderAll(); showToast("Recipe duplicated.");
+}
+
+function deleteCustomRecipe(id) {
+  const recipe = state.customRecipes.find((x) => x.id === id);
+  if (!recipe) return;
+  if (!confirm(`Delete ${recipe.name} from My recipes?`)) return;
+  state.customRecipes = state.customRecipes.filter((x) => x.id !== id); saveState(); renderAll(); showToast("Recipe deleted.");
+}
+
+function renderCustomRecipes() {
+  const wrap = document.getElementById("customRecipeCards");
+  if (!wrap) return;
+  const q = document.getElementById("recipeSearch")?.value.trim().toLowerCase() || "";
+  const type = document.getElementById("recipeTypeFilter")?.value || "all";
+  const list = (state.customRecipes || []).filter((recipe) => (!q || recipe.name.toLowerCase().includes(q)) && (type === "all" || recipe.type === type));
+  if (!list.length) {
+    wrap.innerHTML = `<div class="empty-state"><strong>No saved recipes yet.</strong><br>Create one from your kitchen, or save a Smart Planner meal you like.</div>`;
+    return;
+  }
+  wrap.innerHTML = list.map((recipe) => {
+    const availability = availabilityForIngredients(recipe.ingredients || []);
+    return `<article class="my-recipe-card">
+      <p class="eyebrow">${escapeHTML(recipe.type)} · MY RECIPE</p>
+      <h3>${escapeHTML(recipe.name)}</h3>
+      <div class="recipe-card-macros"><span><strong>${recipe.calories}</strong> kcal</span><span><strong>${formatQty(recipe.protein)} g</strong> protein</span><span>${formatQty(recipe.carbs || 0)} g carbs</span><span>${formatQty(recipe.fat || 0)} g fat</span><span>${formatQty(recipe.fibre || 0)} g fibre</span><span>${escapeHTML(recipe.time)}</span></div>
+      <div class="badge-row"><span class="badge ${availability.complete ? "good" : "warn"}">${availability.complete ? "Everything available" : `Missing ${availability.details.filter((x) => !x.enough).length}`}</span><span class="badge">${escapeHTML(recipe.methods?.[0] || "Custom")}</span></div>
+      <div class="card-actions"><button class="btn btn-primary" data-custom-view="${recipe.id}" type="button">View / cook</button><button class="btn btn-secondary" data-custom-edit="${recipe.id}" type="button">Edit</button><button class="btn btn-ghost" data-custom-duplicate="${recipe.id}" type="button">Duplicate</button><button class="btn btn-ghost" data-custom-delete="${recipe.id}" type="button">Delete</button></div>
+    </article>`;
+  }).join("");
+}
+
+function saveCurrentMealToMyRecipes() {
+  if (!activeMealContext) return;
+  const recipe = recipes.find((x) => x.id === activeMealContext.recipeId);
+  if (!recipe) return;
+  const resolved = resolveMeal(recipe, activeMealContext.selections, activeMealContext.amounts, activeMealContext.servings || 1);
+  const totals = nutritionForIngredients(resolved.ingredients);
+  const saved = {
+    id: `custom-${uid()}`, name: recipe.name.replace(/^Smart\s+/i, ""), type: recipe.type, time: recipe.time,
+    methods: [...(recipe.methods || [])], source: "custom", baseServings: 1,
+    calories: Math.round(totals.calories || resolved.calories), protein: Math.round((totals.protein || resolved.protein) * 10) / 10,
+    carbs: Math.round(totals.carbs * 10) / 10, fat: Math.round(totals.fat * 10) / 10, fibre: Math.round(totals.fibre * 10) / 10,
+    ingredients: resolved.ingredients.map((x) => ({ key: x.key, name: x.name, qty: Number(x.qty), unit: x.unit })),
+    staples: (recipe.staples || []).map((x) => ({ ...x })), steps: [...resolved.steps], createdAt: new Date().toISOString(), updatedAt: new Date().toISOString(),
+  };
+  state.customRecipes.unshift(saved); saveState(); refreshCustomRecipes(); renderAll(); showToast(`${saved.name} saved to My recipes.`);
 }
 
 // Tabs
@@ -2260,6 +2572,7 @@ document.getElementById("mealDialogContent").addEventListener("click", (e) => {
   const removeSubstitute = e.target.closest("[data-remove-substitute]");
   const amountStepBtn = e.target.closest("[data-meal-amount-step]");
   const resetAmounts = e.target.closest("[data-reset-meal-amounts]");
+  const saveSmart = e.target.closest("[data-save-smart-recipe]");
   if (useSubstitute && activeMealContext) {
     activeMealContext.selections[useSubstitute.dataset.useSubstitute] = useSubstitute.dataset.substituteKey;
     delete activeMealContext.amounts[useSubstitute.dataset.useSubstitute];
@@ -2281,8 +2594,10 @@ document.getElementById("mealDialogContent").addEventListener("click", (e) => {
   }
   if (resetAmounts && activeMealContext) {
     activeMealContext.amounts = {};
+    activeMealContext.servings = 1;
     renderActiveMealDialog();
   }
+  if (saveSmart) saveCurrentMealToMyRecipes();
   if (startCooking) startCookingMode(startCooking.dataset.startCooking);
   if (cook) cookRecipe(cook.dataset.cook);
   if (missing) addMissingToShopping(missing.dataset.addMissing);
@@ -2295,7 +2610,7 @@ document.getElementById("mealDialogContent").addEventListener("input", (e) => {
   if (Number.isFinite(value) && value > 0) activeMealContext.amounts[input.dataset.amountKey] = value;
   const recipe = recipes.find((r) => r.id === activeMealContext.recipeId);
   if (recipe) {
-    const preview = resolveMeal(recipe, activeMealContext.selections, activeMealContext.amounts);
+    const preview = resolveMeal(recipe, activeMealContext.selections, activeMealContext.amounts, activeMealContext.servings || 1);
     const cal = document.querySelector("[data-live-calories]");
     const protein = document.querySelector("[data-live-protein]");
     if (cal) cal.textContent = preview.calories;
@@ -2303,6 +2618,16 @@ document.getElementById("mealDialogContent").addEventListener("input", (e) => {
   }
 });
 document.getElementById("mealDialogContent").addEventListener("change", (e) => {
+  const servingSelect = e.target.closest("[data-meal-servings]");
+  if (servingSelect && activeMealContext) {
+    const oldServings = Number(activeMealContext.servings || 1);
+    const newServings = Number(servingSelect.value) || 1;
+    const ratio = newServings / oldServings;
+    Object.keys(activeMealContext.amounts || {}).forEach((key) => { activeMealContext.amounts[key] = Number(activeMealContext.amounts[key]) * ratio; });
+    activeMealContext.servings = newServings;
+    renderActiveMealDialog();
+    return;
+  }
   const input = e.target.closest("[data-meal-amount]");
   if (!input || !activeMealContext) return;
   const value = Number(input.value);
@@ -2382,6 +2707,67 @@ document.getElementById("historyEditForm").addEventListener("submit", (e) => {
   if (saveHistoryEdit()) document.getElementById("historyEditDialog").close();
 });
 
+// My recipes / recipe builder
+document.getElementById("addRecipeBtn").addEventListener("click", () => openRecipeDialog());
+document.getElementById("recipeSearch").addEventListener("input", renderCustomRecipes);
+document.getElementById("recipeTypeFilter").addEventListener("change", renderCustomRecipes);
+document.getElementById("customRecipeCards").addEventListener("click", (e) => {
+  const view = e.target.closest("[data-custom-view]");
+  const edit = e.target.closest("[data-custom-edit]");
+  const duplicate = e.target.closest("[data-custom-duplicate]");
+  const del = e.target.closest("[data-custom-delete]");
+  if (view) { refreshCustomRecipes(); openMeal(view.dataset.customView); }
+  if (edit) openRecipeDialog(state.customRecipes.find((x) => x.id === edit.dataset.customEdit));
+  if (duplicate) duplicateCustomRecipe(duplicate.dataset.customDuplicate);
+  if (del) deleteCustomRecipe(del.dataset.customDelete);
+});
+document.getElementById("addRecipeIngredientBtn").addEventListener("click", () => {
+  readRecipeBuilderFromDOM();
+  const first = state.inventory.find((x) => !x.staple);
+  if (!first) return showToast("Add a food ingredient to My kitchen first.");
+  recipeDraftIngredients.push({ key: first.key, name: first.name, qty: first.unit === "g" || first.unit === "ml" ? 100 : 1, unit: first.unit });
+  renderRecipeBuilderRows();
+});
+document.getElementById("addRecipeStapleBtn").addEventListener("click", () => {
+  readRecipeBuilderFromDOM();
+  const first = state.inventory.find((x) => x.staple);
+  if (!first) return showToast("Add pantry staples to My kitchen first.");
+  recipeDraftStaples.push({ key: first.key, name: first.name, amount: "1 tsp" });
+  renderRecipeBuilderRows();
+});
+document.getElementById("recipeIngredientRows").addEventListener("change", (e) => {
+  const select = e.target.closest("[data-recipe-ingredient-key]");
+  const qty = e.target.closest("[data-recipe-ingredient-qty]");
+  if (select) {
+    const index = Number(select.dataset.recipeIngredientKey); const item = findInventory(select.value);
+    if (item) recipeDraftIngredients[index] = { key: item.key, name: item.name, qty: item.unit === "g" || item.unit === "ml" ? 100 : 1, unit: item.unit };
+    renderRecipeBuilderRows(); return;
+  }
+  if (qty) { recipeDraftIngredients[Number(qty.dataset.recipeIngredientQty)].qty = Number(qty.value) || 0; updateRecipeNutritionPreview(); }
+});
+document.getElementById("recipeIngredientRows").addEventListener("input", (e) => {
+  const qty = e.target.closest("[data-recipe-ingredient-qty]");
+  if (qty) { recipeDraftIngredients[Number(qty.dataset.recipeIngredientQty)].qty = Number(qty.value) || 0; updateRecipeNutritionPreview(); }
+});
+document.getElementById("recipeIngredientRows").addEventListener("click", (e) => {
+  const remove = e.target.closest("[data-remove-recipe-ingredient]");
+  if (!remove) return; readRecipeBuilderFromDOM(); recipeDraftIngredients.splice(Number(remove.dataset.removeRecipeIngredient), 1); renderRecipeBuilderRows();
+});
+document.getElementById("recipeStapleRows").addEventListener("change", (e) => {
+  const select = e.target.closest("[data-recipe-staple-key]");
+  if (select) { const index = Number(select.dataset.recipeStapleKey); const item = findInventory(select.value); if (item) recipeDraftStaples[index] = { key: item.key, name: item.name, amount: recipeDraftStaples[index]?.amount || "1 tsp" }; renderRecipeBuilderRows(); }
+});
+document.getElementById("recipeStapleRows").addEventListener("input", (e) => {
+  const amount = e.target.closest("[data-recipe-staple-amount]"); if (amount) recipeDraftStaples[Number(amount.dataset.recipeStapleAmount)].amount = amount.value;
+});
+document.getElementById("recipeStapleRows").addEventListener("click", (e) => {
+  const remove = e.target.closest("[data-remove-recipe-staple]"); if (!remove) return; readRecipeBuilderFromDOM(); recipeDraftStaples.splice(Number(remove.dataset.removeRecipeStaple), 1); renderRecipeBuilderRows();
+});
+document.getElementById("recipeForm").addEventListener("submit", (e) => {
+  if (e.submitter?.value === "cancel") return;
+  e.preventDefault(); if (saveCustomRecipeFromForm()) document.getElementById("recipeDialog").close();
+});
+
 // Inventory
 document.getElementById("addPurchaseBtn").addEventListener("click", openPurchaseDialog);
 document.getElementById("addIngredientBtn").addEventListener("click", () => openIngredientDialog());
@@ -2395,7 +2781,10 @@ document.getElementById("purchaseForm").addEventListener("submit", (e) => {
 document.getElementById("inventorySearch").addEventListener("input", renderInventory);
 document.getElementById("locationFilter").addEventListener("change", renderInventory);
 document.getElementById("inventoryTypeFilter").addEventListener("change", renderInventory);
-document.getElementById("ingredientStaple").addEventListener("change", syncStapleForm);
+document.getElementById("ingredientStaple").addEventListener("change", () => { syncStapleForm(); syncIngredientNutritionForm(); });
+document.getElementById("ingredientUnit").addEventListener("change", syncIngredientNutritionForm);
+["ingredientCalories","ingredientProtein","ingredientCarbs","ingredientFat","ingredientFibre"].forEach((id) => document.getElementById(id).addEventListener("input", syncIngredientNutritionForm));
+document.getElementById("ingredientUseGeneric").addEventListener("click", fillGenericIngredientNutrition);
 document.getElementById("inventoryTableBody").addEventListener("click", (e) => {
   const edit = e.target.closest("[data-edit]");
   const del = e.target.closest("[data-delete]");
@@ -2483,14 +2872,14 @@ document.getElementById("importInput").addEventListener("change", async (e) => {
   try {
     const imported = JSON.parse(await file.text());
     if (!imported.inventory || !imported.goals) throw new Error("Invalid backup");
-    state = imported; saveState(); renderAll(); showToast("Backup imported.");
+    state = migrateState(imported); saveState(); renderAll(); showToast("Backup imported.");
   } catch {
     alert("That file does not look like a Pantry Meal Planner backup.");
   } finally { e.target.value = ""; }
 });
 
 document.getElementById("resetDemoBtn").addEventListener("click", () => {
-  if (!confirm("Reset all data back to the v0.8 personal test inventory, including pantry staples?")) return;
+  if (!confirm("Reset all data back to the v1.1 personal test inventory, including pantry staples?")) return;
   state = structuredClone(defaultState);
   saveState(); renderAll(); showToast("Demo data reset.");
 });
