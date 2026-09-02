@@ -774,6 +774,25 @@ dialog::backdrop { background: rgba(53, 38, 56, .55); }
   margin: 14px 0;
   background: color-mix(in srgb, var(--surface) 92%, var(--accent));
 }
+
+/* v1.3 — first-run setup */
+.onboarding-dialog { max-width: 780px; }
+.estimate-panel {
+  margin-top: 14px;
+  padding: 16px;
+  border: 1px solid var(--line);
+  border-radius: 14px;
+  background: var(--bg);
+}
+.estimate-panel .hint:first-child { margin-top: 0; }
+.onboarding-actions { justify-content: space-between; }
+body.onboarding-active main,
+body.onboarding-active .app-header { filter: blur(1px); pointer-events: none; user-select: none; }
+
+@media (max-width: 680px) {
+  .onboarding-actions { align-items: stretch; }
+  .onboarding-actions .btn { width: 100%; }
+}
 .product-section-head { margin-bottom: 12px; }
 .product-section-head strong { display: block; font-size: 1rem; }
 .product-section-head small { display: block; margin-top: 3px; color: var(--muted); }

@@ -20,7 +20,7 @@ const historyLocalDate = (value) => {
 
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
-const defaultState = {
+const demoState = {
   goals: { calories: 1750, protein: 140 },
   daily: { date: todayISO(), calories: 0, protein: 0 },
   preferences: {
@@ -60,6 +60,22 @@ const defaultState = {
     { id: uid(), key: "dill", name: "Dill", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
     { id: uid(), key: "mustard", name: "Mustard", qty: 1, unit: "stock", location: "cupboard", expiry: "", approx: false, lowThreshold: 0, staple: true },
   ],
+  shopping: [],
+  history: [],
+  customRecipes: [],
+  productLibrary: [],
+};
+
+// Production starts empty. Demo data is available only through the explicit
+// "Load demo data" action so a new user's pantry and targets are never Carlos's.
+const defaultState = {
+  version: "1.3",
+  onboardingComplete: false,
+  profile: null,
+  goals: { calories: null, protein: null, source: "unset" },
+  daily: { date: todayISO(), calories: 0, protein: 0 },
+  preferences: structuredClone(demoState.preferences),
+  inventory: [],
   shopping: [],
   history: [],
   customRecipes: [],
@@ -402,6 +418,12 @@ let cookingTimerInterval = null;
 let state = loadState();
 
 function migrateState(parsed) {
+  parsed.goals = parsed.goals || { calories: null, protein: null, source: "unset" };
+  if (typeof parsed.onboardingComplete !== "boolean") {
+    parsed.onboardingComplete = Number(parsed.goals.calories) > 0 && Number(parsed.goals.protein) > 0;
+  }
+  parsed.profile = parsed.profile || null;
+  parsed.goals.source = parsed.goals.source || (parsed.profile ? "estimated" : "manual");
   parsed.preferences = parsed.preferences || {};
   if (![700, 800, 900, 1000].includes(Number(parsed.preferences.microwaveWatts))) parsed.preferences.microwaveWatts = 800;
   if (!["auto", "all", "breakfast", "lunch", "dinner", "snack"].includes(parsed.preferences.smartMealType)) parsed.preferences.smartMealType = "auto";
@@ -427,6 +449,7 @@ function migrateState(parsed) {
       item.product.brand = item.product.brand || "";
       item.product.barcode = normaliseBarcode(item.product.barcode || "");
       item.product.productId = item.product.productId || `product-${item.product.barcode || normaliseKey(`${item.product.brand}-${item.name}`)}`;
+      item.product.unitsPerPack = Math.max(1, Number(item.product.unitsPerPack) || 1);
     }
   });
   parsed.productLibrary = parsed.productLibrary.map((product) => ({ ...product, barcode: normaliseBarcode(product.barcode || "") }));
@@ -466,7 +489,7 @@ function migrateState(parsed) {
       ingredientDetails: Array.isArray(entry.ingredientDetails) ? entry.ingredientDetails : perServingDeductions.map((x) => ({ ...x, qty: Number(x.qty) * servings })),
     };
   });
-  parsed.version = "1.2";
+  parsed.version = "1.3.2";
   return parsed;
 }
 
@@ -486,6 +509,94 @@ function loadState() {
 
 function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function estimateNutritionTargets(profile) {
+  const age = Number(profile.age);
+  const height = Number(profile.height);
+  const weight = Number(profile.weight);
+  const activityFactors = { sedentary: 1.2, light: 1.375, moderate: 1.55, active: 1.725, "very-active": 1.9 };
+  const factor = activityFactors[profile.activity];
+  if (!(age >= 18) || !(height > 0) || !(weight > 0) || !factor || !["female", "male"].includes(profile.sex)) return null;
+  const bmr = (10 * weight) + (6.25 * height) - (5 * age) + (profile.sex === "male" ? 5 : -161);
+  const tdee = bmr * factor;
+  const weeklyRate = Math.max(0, Number(profile.rate) || 0);
+  const dailyAdjustment = profile.goal === "maintain" ? 0 : Math.round((weeklyRate * 7700) / 7) * (profile.goal === "gain" ? 1 : -1);
+  const calorieFloor = profile.sex === "male" ? 1500 : 1200;
+  const calories = Math.round(Math.max(calorieFloor, tdee + dailyAdjustment) / 10) * 10;
+  const proteinMultiplier = profile.goal === "maintain" ? 1.4 : 1.6;
+  const protein = Math.round(weight * proteinMultiplier);
+  return { calories, protein, bmr: Math.round(bmr), tdee: Math.round(tdee), dailyAdjustment, calorieFloor };
+}
+
+function profileFromForm() {
+  return {
+    age: Number(document.getElementById("profileAge").value),
+    sex: document.getElementById("profileSex").value,
+    height: Number(document.getElementById("profileHeight").value),
+    weight: Number(document.getElementById("profileWeight").value),
+    activity: document.getElementById("profileActivity").value,
+    goal: document.getElementById("profileGoal").value,
+    rate: document.getElementById("profileGoal").value === "maintain" ? 0 : Number(document.getElementById("profileRate").value),
+  };
+}
+
+function populateProfileForm() {
+  const profile = state.profile || {};
+  document.getElementById("profileAge").value = profile.age || "";
+  document.getElementById("profileSex").value = profile.sex || "";
+  document.getElementById("profileHeight").value = profile.height || "";
+  document.getElementById("profileWeight").value = profile.weight || "";
+  document.getElementById("profileActivity").value = profile.activity || "sedentary";
+  document.getElementById("profileGoal").value = profile.goal || "lose";
+  document.getElementById("profileRate").value = String(profile.rate || 0.5);
+  syncGoalRateVisibility();
+  document.getElementById("onboardingEstimate").hidden = true;
+  document.getElementById("saveOnboardingBtn").disabled = true;
+}
+
+function syncGoalRateVisibility() {
+  document.getElementById("profileRateWrap").hidden = document.getElementById("profileGoal").value === "maintain";
+}
+
+function calculateOnboardingEstimate() {
+  const form = document.getElementById("onboardingForm");
+  if (!form.reportValidity()) return null;
+  const profile = profileFromForm();
+  const estimate = estimateNutritionTargets(profile);
+  if (!estimate) return null;
+  document.getElementById("estimatedCalories").value = estimate.calories;
+  document.getElementById("estimatedProtein").value = estimate.protein;
+  const direction = profile.goal === "maintain" ? "maintenance" : `${profile.goal === "lose" ? "a deficit" : "a surplus"} of about ${Math.abs(estimate.dailyAdjustment)} kcal/day`;
+  document.getElementById("estimateExplanation").textContent = `Mifflin–St Jeor estimate: BMR ${estimate.bmr.toLocaleString()} kcal, maintenance about ${estimate.tdee.toLocaleString()} kcal/day, adjusted to ${direction}. Protein uses ${profile.goal === "maintain" ? "1.4" : "1.6"} g/kg/day.`;
+  document.getElementById("onboardingEstimate").hidden = false;
+  document.getElementById("saveOnboardingBtn").disabled = false;
+  return { profile, estimate };
+}
+
+function openOnboarding() {
+  populateProfileForm();
+  document.body.classList.add("onboarding-active");
+  const dialog = document.getElementById("onboardingDialog");
+  if (!dialog.open) dialog.showModal();
+}
+
+function closeOnboarding() {
+  document.body.classList.remove("onboarding-active");
+  const dialog = document.getElementById("onboardingDialog");
+  if (dialog.open) dialog.close();
+}
+
+function loadExplicitDemoData() {
+  const demo = structuredClone(demoState);
+  demo.onboardingComplete = true;
+  demo.profile = null;
+  demo.goals.source = "demo";
+  state = migrateState(demo);
+  saveState();
+  closeOnboarding();
+  renderAll();
+  showToast("Demo kitchen loaded. You can replace it with your own food at any time.");
 }
 
 function normaliseKey(name) {
@@ -514,6 +625,7 @@ function productTemplateFromInventory(item) {
     brand: item.product.brand || "",
     name: item.name,
     packSize: Number(item.product.packSize) || 1,
+    unitsPerPack: Math.max(1, Number(item.product.unitsPerPack) || 1),
     packUnit: item.product.packUnit || (item.unit === "pack" ? "g" : item.unit),
     trackingMode: item.product.trackingMode || (item.unit === "pack" ? "packs" : "contents"),
     location: item.location || "cupboard",
@@ -538,9 +650,58 @@ function findSavedProduct(barcode) {
 }
 
 async function lookupProductByBarcode(barcode) {
-  // v1.2 provider architecture: local saved products first. A remote provider can be added here later.
   const local = findSavedProduct(barcode);
-  return local ? { source: "saved", product: local } : null;
+  if (local) return { source: "saved", product: local };
+  const clean = normaliseBarcode(barcode);
+  if (!clean) return null;
+  try {
+    const fields = "code,product_name,brands,quantity,product_quantity,product_quantity_unit,serving_quantity,nutriments";
+    const response = await fetch(`https://world.openfoodfacts.org/api/v2/product/${encodeURIComponent(clean)}?fields=${fields}`, {
+      headers: { Accept: "application/json" },
+    });
+    if (!response.ok) return null;
+    const data = await response.json();
+    if (Number(data.status) !== 1 || !data.product) return null;
+    const p = data.product;
+    const nutriments = p.nutriments || {};
+    const valueOrBlank = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) ? Number(value) : "";
+    const amount = Number(p.product_quantity);
+    const amountUnit = String(p.product_quantity_unit || "").toLowerCase();
+    const supportedUnit = ["g", "ml"].includes(amountUnit) ? amountUnit : "g";
+    const multipackMatch = String(p.quantity || "").match(/(\d+)\s*[x×]\s*(\d+(?:[.,]\d+)?)\s*(ml|cl|l|g|kg)\b/i);
+    const multipackUnits = multipackMatch ? Number(multipackMatch[1]) : 1;
+    const rawUnitSize = multipackMatch ? Number(multipackMatch[2].replace(",", ".")) : null;
+    const unitCode = multipackMatch?.[3]?.toLowerCase();
+    const sizeMultiplier = unitCode === "l" || unitCode === "kg" ? 1000 : unitCode === "cl" ? 10 : 1;
+    const parsedUnitSize = rawUnitSize ? rawUnitSize * sizeMultiplier : null;
+    const parsedUnit = unitCode === "l" || unitCode === "cl" || unitCode === "ml" ? "ml" : unitCode === "kg" || unitCode === "g" ? "g" : null;
+    return {
+      source: "open-food-facts",
+      product: {
+        productId: productKey(clean, p.brands || "", p.product_name || ""),
+        barcode: clean,
+        brand: String(p.brands || "").split(",")[0].trim(),
+        name: String(p.product_name || "").trim(),
+        packSize: parsedUnitSize || (Number.isFinite(amount) && amount > 0 ? amount : 1),
+        unitsPerPack: parsedUnitSize ? multipackUnits : 1,
+        packUnit: parsedUnit || (Number.isFinite(amount) && amount > 0 ? supportedUnit : "g"),
+        trackingMode: "contents",
+        location: guessLocation(p.product_name || ""),
+        servingSize: Number(p.serving_quantity) || null,
+        labelBasis: "per100",
+        labelNutrition: {
+          calories: valueOrBlank(nutriments["energy-kcal_100g"]),
+          protein: valueOrBlank(nutriments.proteins_100g),
+          carbs: valueOrBlank(nutriments.carbohydrates_100g),
+          fat: valueOrBlank(nutriments.fat_100g),
+          fibre: valueOrBlank(nutriments.fiber_100g),
+        },
+        externalSource: "Open Food Facts",
+      },
+    };
+  } catch {
+    return null;
+  }
 }
 
 function stapleAvailability(recipe) {
@@ -1131,7 +1292,7 @@ function closeCookingMode(returnToMeal = true) {
 }
 
 
-const smartRecipeIds = new Set(["smart-goal-bowl", "smart-quick-plate", "smart-breakfast-fit"]);
+const smartRecipeIds = new Set(["smart-goal-bowl", "smart-quick-plate", "smart-breakfast-fit", "smart-flexible-pasta"]);
 let smartRecommendationCache = [];
 
 function recipeMinutes(recipe) {
@@ -1315,12 +1476,73 @@ function buildSmartBreakfastFit(options) {
   };
 }
 
+function buildFlexiblePantryPasta(options) {
+  const available = state.inventory.filter((item) => !item.staple && Number(item.qty) > 0);
+  const textOf = (item) => `${item.key} ${item.name}`.toLowerCase();
+  const urgency = (item) => ["Use today", "Use soon"].includes(itemStatus(item).label) ? 1 : 0;
+  const choose = (pattern, unit = "g", minimum = 1) => available
+    .filter((item) => item.unit === unit && Number(item.qty) >= minimum && pattern.test(textOf(item)))
+    .sort((a, b) => urgency(b) - urgency(a) || Number(b.qty) - Number(a.qty))[0] || null;
+  const protein = choose(/turkey|chicken|beef|pork|salmon|tuna|tofu/, "g", 100);
+  const pasta = choose(/pasta|spaghetti|penne|fusilli|macaroni|tagliatelle|linguine/, "g", 45);
+  if (!protein || !pasta || !protein.nutrition || !pasta.nutrition) return null;
+  const vegPatterns = [/spinach/, /tomato|passata/, /pepper|capsicum/, /broccoli/, /courgette|zucchini/, /mushroom/, /mixed.?veg/];
+  const vegetables = [];
+  vegPatterns.forEach((pattern) => {
+    const match = choose(pattern, "g", 40);
+    if (match && !vegetables.some((item) => item.id === match.id)) vegetables.push(match);
+  });
+  if (!vegetables.length) return null;
+
+  const portions = { light: [130, 55, 120], normal: [170, 75, 180], hungry: [220, 95, 240] }[options.appetite] || [170, 75, 180];
+  const proteinQty = Math.min(Number(protein.qty), portions[0]);
+  const pastaQty = Math.min(Number(pasta.qty), portions[1]);
+  let vegRemaining = portions[2];
+  const vegIngredients = vegetables.slice(0, 3).map((item, index, list) => {
+    const suggested = index === list.length - 1 ? vegRemaining : Math.max(40, Math.round(portions[2] / list.length / 10) * 10);
+    const qty = Math.min(Number(item.qty), suggested);
+    vegRemaining = Math.max(0, vegRemaining - qty);
+    return { key: item.key, name: item.name, qty, unit: item.unit };
+  }).filter((item) => item.qty >= 40);
+  if (!vegIngredients.length) return null;
+  const ingredients = [
+    { key: protein.key, name: protein.name, qty: proteinQty, unit: protein.unit },
+    { key: pasta.key, name: pasta.name, qty: pastaQty, unit: pasta.unit },
+    ...vegIngredients,
+  ];
+  const n = recipeNutritionFromIngredients(ingredients);
+  const proteinName = protein.name.replace(/breast|fillet|lean/gi, "").trim();
+  const vegNames = vegIngredients.map((item) => item.name.replace(/frozen|fresh|chopped/gi, "").trim().toLowerCase());
+  const poultry = /turkey|chicken/.test(textOf(protein));
+  const fish = /salmon|tuna/.test(textOf(protein));
+  const tomato = vegIngredients.find((item) => /tomato|passata/.test(`${item.key} ${item.name}`.toLowerCase()));
+  const otherVeg = vegIngredients.filter((item) => item !== tomato);
+  const steps = [
+    `Cook ${formatQty(pastaQty)} g pasta according to the packet time (normally about 9–12 minutes), then drain.`,
+    poultry
+      ? `Cut ${formatQty(proteinQty)} g ${protein.name.toLowerCase()} into even pieces, coat with 1 tsp paprika, 1/2 tsp garlic and 1/4 tsp black pepper, then air-fry at 180°C for 12–15 minutes, turning halfway. Check it is fully cooked with no pink meat.`
+      : fish
+        ? `Season ${formatQty(proteinQty)} g ${protein.name.toLowerCase()} with 1/2 tsp garlic and 1/4 tsp black pepper; cook according to the packet, until piping hot and cooked through.`
+        : `Cook ${formatQty(proteinQty)} g ${protein.name.toLowerCase()} on the hob for 7–9 minutes, stirring and breaking it up if needed, until fully cooked. Add 1 tsp paprika, 1/2 tsp garlic and 1/4 tsp black pepper.`,
+  ];
+  if (tomato) steps.push(`Add ${formatQty(tomato.qty)} g ${tomato.name.toLowerCase()} to a pan with ${otherVeg.map((item) => `${formatQty(item.qty)} g ${item.name.toLowerCase()}`).join(" and ") || "the cooked protein"}; cook for 5–7 minutes, stirring halfway, until piping hot.`);
+  else steps.push(`Microwave ${otherVeg.map((item) => `${formatQty(item.qty)} g ${item.name.toLowerCase()}`).join(" and ")} with 30 ml water for about 4 minutes at ${state.preferences.microwaveWatts || 800} W, stirring halfway, until piping hot.`);
+  steps.push("Combine the drained pasta, protein and vegetables. Rest for 1 minute, taste, and add only a small pinch of salt if needed.");
+  return {
+    id: "smart-flexible-pasta", source: "smart", name: `Smart ${proteinName.toLowerCase()}, ${vegNames.join(" & ")} pasta`,
+    type: ["lunch", "dinner"].includes(options.resolvedMealType) ? options.resolvedMealType : "dinner",
+    calories: Math.round(n.calories), protein: Math.round(n.protein * 10) / 10, time: "20 min",
+    methods: poultry ? ["Air fryer", "Hob — exception"] : ["Hob — exception"], ingredients,
+    staples: flavourStaples("warm"), steps,
+  };
+}
+
 function refreshSmartRecipes() {
   for (let i = recipes.length - 1; i >= 0; i -= 1) {
     if (recipes[i].source === "smart" || smartRecipeIds.has(recipes[i].id)) recipes.splice(i, 1);
   }
   const options = smartPlannerOptions();
-  const generated = [buildSmartGoalBowl(options), buildSmartQuickPlate(options), buildSmartBreakfastFit(options)].filter(Boolean);
+  const generated = [buildFlexiblePantryPasta(options), buildSmartGoalBowl(options), buildSmartQuickPlate(options), buildSmartBreakfastFit(options)].filter(Boolean);
   recipes.push(...generated);
 }
 
@@ -1546,6 +1768,12 @@ function renderSmartRecommendation() {
   const wrap = document.getElementById("smartRecommendation");
   if (!wrap) return;
   const options = smartPlannerOptions();
+  const availableFood = state.inventory.some((item) => !item.staple && Number(item.qty) > 0);
+  if (options.onlyAvailable && !availableFood) {
+    smartRecommendationCache = [];
+    wrap.innerHTML = `<div class="empty-state"><strong>Nothing to recommend yet.</strong><br>Add ingredients to your kitchen, then ask for a meal.</div>`;
+    return;
+  }
   const list = smartRecommendationList();
   if (!list.length) {
     wrap.innerHTML = `<div class="empty-state">No meal currently matches all those choices. Try more time, another meal type, or allow meals with missing ingredients.</div>`;
@@ -1613,14 +1841,18 @@ function applianceScore(recipe) {
 }
 
 function remainingCalories() {
-  return Math.max(0, state.goals.calories - state.daily.calories);
+  return Math.max(0, (Number(state.goals.calories) || 0) - state.daily.calories);
 }
 
 function remainingProtein() {
-  return Math.max(0, state.goals.protein - state.daily.protein);
+  return Math.max(0, (Number(state.goals.protein) || 0) - state.daily.protein);
 }
 
 function renderAll() {
+  // Pantry/history mutations call renderAll. Clear every prior candidate before
+  // rebuilding so a deleted, cooked, restocked or reclassified item cannot
+  // leave a clickable stale recommendation behind.
+  smartRecommendationCache = [];
   refreshCustomRecipes();
   if (!state.daily || state.daily.date !== todayISO()) {
     state.daily = { date: todayISO(), calories: 0, protein: 0 };
@@ -1635,6 +1867,7 @@ function renderAll() {
   renderInventory();
   renderShopping();
   renderSettings();
+  if (!state.onboardingComplete) queueMicrotask(openOnboarding);
 }
 
 function renderSummary() {
@@ -1642,8 +1875,8 @@ function renderSummary() {
   document.getElementById("proteinRemaining").textContent = `${Math.round(remainingProtein())} g`;
   document.getElementById("caloriesEaten").textContent = Math.round(state.daily.calories).toLocaleString();
   document.getElementById("proteinEaten").textContent = Math.round(state.daily.protein);
-  document.getElementById("calorieTarget").textContent = state.goals.calories.toLocaleString();
-  document.getElementById("proteinTarget").textContent = state.goals.protein;
+  document.getElementById("calorieTarget").textContent = (Number(state.goals.calories) || 0).toLocaleString();
+  document.getElementById("proteinTarget").textContent = Number(state.goals.protein) || 0;
   document.getElementById("inventoryCount").textContent = state.inventory.filter((i) => i.qty > 0).length;
   document.getElementById("stapleCount").textContent = state.inventory.filter((i) => i.staple && i.qty > 0).length;
   document.getElementById("useSoonCount").textContent = state.inventory.filter((i) => ["Use soon", "Use today"].includes(itemStatus(i).label)).length;
@@ -1815,8 +2048,10 @@ function renderShopping() {
 }
 
 function renderSettings() {
-  document.getElementById("settingsCalories").value = state.goals.calories;
-  document.getElementById("settingsProtein").value = state.goals.protein;
+  document.getElementById("settingsCalories").value = state.goals.calories ?? "";
+  document.getElementById("settingsProtein").value = state.goals.protein ?? "";
+  const sourceLabel = { estimated: "Estimated from your profile", manual: "Set manually", demo: "Demo targets", unset: "Targets not set" }[state.goals.source] || "Targets set";
+  document.getElementById("targetSourceNote").textContent = `${sourceLabel}. These are planning targets and can be changed at any time.`;
   document.getElementById("prefAirFryer").checked = state.preferences.airFryer;
   document.getElementById("prefMicrowave").checked = state.preferences.microwave;
   document.getElementById("microwaveWatts").value = String(state.preferences.microwaveWatts || 800);
@@ -1833,47 +2068,54 @@ let productFormMode = "add";
 let barcodeScannerStream = null;
 let barcodeScannerTimer = null;
 let barcodeDetector = null;
+let barcodeScannerControls = null;
 
 function macroObjectFromProductForm() {
+  const read = (id) => {
+    const raw = document.getElementById(id).value;
+    return raw === "" ? null : Number(raw);
+  };
   return {
-    calories: Number(document.getElementById("productCalories").value) || 0,
-    protein: Number(document.getElementById("productProtein").value) || 0,
-    carbs: Number(document.getElementById("productCarbs").value) || 0,
-    fat: Number(document.getElementById("productFat").value) || 0,
-    fibre: Number(document.getElementById("productFibre").value) || 0,
+    calories: read("productCalories"),
+    protein: read("productProtein"),
+    carbs: read("productCarbs"),
+    fat: read("productFat"),
+    fibre: read("productFibre"),
   };
 }
 
 function scaleMacros(macros, factor) {
-  return Object.fromEntries(Object.entries(macros).map(([key, value]) => [key, (Number(value) || 0) * factor]));
+  return Object.fromEntries(Object.entries(macros).map(([key, value]) => [key, value === null ? null : Number(value) * factor]));
 }
 
 function normalisedNutritionFromProductForm() {
   const packSize = Number(document.getElementById("productPackSize").value) || 0;
+  const unitsPerPack = Number(document.getElementById("productUnitsPerPack").value) || 0;
+  const retailPackSize = packSize * unitsPerPack;
   const packUnit = document.getElementById("productPackUnit").value;
   const trackingMode = document.getElementById("productTrackingMode").value;
   const labelBasis = document.getElementById("productNutritionBasis").value;
   const servingSize = Number(document.getElementById("productServingSize").value) || 0;
   const raw = macroObjectFromProductForm();
-  if (!(packSize > 0)) return null;
+  if (!(packSize > 0) || !(unitsPerPack >= 1) || raw.calories === null || raw.protein === null) return null;
   if (labelBasis === "perServing" && !(servingSize > 0)) return null;
 
   if (trackingMode === "packs") {
     let factor = 1;
-    if (labelBasis === "per100") factor = packSize / 100;
-    if (labelBasis === "perServing") factor = packSize / servingSize;
+    if (labelBasis === "per100") factor = retailPackSize / 100;
+    if (labelBasis === "perServing") factor = retailPackSize / servingSize;
     return { basis: "perUnit", ...scaleMacros(raw, factor), source: "product-label" };
   }
 
   if (packUnit === "g" || packUnit === "ml") {
     let factor = 1;
-    if (labelBasis === "perPack") factor = 100 / packSize;
+    if (labelBasis === "perPack") factor = 100 / retailPackSize;
     if (labelBasis === "perServing") factor = 100 / servingSize;
     return { basis: "per100", ...scaleMacros(raw, factor), source: "product-label" };
   }
 
   let factor = 1;
-  if (labelBasis === "perPack") factor = 1 / packSize;
+  if (labelBasis === "perPack") factor = 1 / retailPackSize;
   if (labelBasis === "perServing") factor = 1 / servingSize;
   if (labelBasis === "per100") factor = 1 / 100;
   return { basis: "perUnit", ...scaleMacros(raw, factor), source: "product-label" };
@@ -1881,12 +2123,13 @@ function normalisedNutritionFromProductForm() {
 
 function productStockFromForm() {
   const packSize = Number(document.getElementById("productPackSize").value) || 0;
+  const unitsPerPack = Number(document.getElementById("productUnitsPerPack").value) || 0;
   const packs = Number(document.getElementById("productPacks").value) || 0;
   const packUnit = document.getElementById("productPackUnit").value;
   const trackingMode = document.getElementById("productTrackingMode").value;
   return trackingMode === "packs"
     ? { qty: packs, unit: "pack" }
-    : { qty: packSize * packs, unit: packUnit };
+    : { qty: packSize * unitsPerPack * packs, unit: packUnit };
 }
 
 function syncProductForm() {
@@ -1928,6 +2171,7 @@ function applyProductTemplate(product) {
   document.getElementById("productBrand").value = product.brand || "";
   document.getElementById("productName").value = product.name || "";
   document.getElementById("productPackSize").value = Number(product.packSize) || 1;
+  document.getElementById("productUnitsPerPack").value = Math.max(1, Number(product.unitsPerPack) || 1);
   document.getElementById("productPackUnit").value = product.packUnit || "g";
   document.getElementById("productTrackingMode").value = product.trackingMode || "contents";
   document.getElementById("productLocation").value = product.location || guessLocation(product.name || "");
@@ -1949,6 +2193,7 @@ function resetProductForm() {
   document.getElementById("productBrand").value = "";
   document.getElementById("productName").value = "";
   document.getElementById("productPackSize").value = 400;
+  document.getElementById("productUnitsPerPack").value = 1;
   document.getElementById("productPackUnit").value = "g";
   document.getElementById("productPacks").value = 1;
   document.getElementById("productTrackingMode").value = "contents";
@@ -1957,7 +2202,7 @@ function resetProductForm() {
   document.getElementById("productNutritionBasis").value = "per100";
   document.getElementById("productServingSize").value = 100;
   ["productCalories", "productProtein", "productCarbs", "productFat", "productFibre"].forEach((id) => document.getElementById(id).value = "");
-  document.getElementById("barcodeLookupStatus").textContent = "Barcode lookup in v1.2 searches your saved product library. External food-database lookup can be connected later.";
+  document.getElementById("barcodeLookupStatus").textContent = "Barcode lookup checks your saved products first, then Open Food Facts. Always verify imported details against the packet.";
 }
 
 function openProductDialog(item = null, mode = "add") {
@@ -1993,14 +2238,18 @@ async function lookupAndApplySavedBarcode() {
   const status = document.getElementById("barcodeLookupStatus");
   if (!barcode) { status.textContent = "Enter or scan a barcode first."; return false; }
   document.getElementById("productBarcode").value = barcode;
+  status.textContent = "Checking saved products and the external food database…";
   const result = await lookupProductByBarcode(barcode);
   if (!result) {
-    status.textContent = "Not in your saved product library yet. Enter the packet details once; the app will remember them for future restocks.";
+    status.textContent = "No reliable product match was found. Enter the packet details once; the app will remember this barcode for future restocks.";
     return false;
   }
   applyProductTemplate(result.product);
-  populateSavedProductSelect(result.product.productId);
-  status.textContent = `Loaded from your saved products: ${result.product.brand ? `${result.product.brand} ` : ""}${result.product.name}.`;
+  if (result.source === "saved") populateSavedProductSelect(result.product.productId);
+  const missingNutrition = result.product.labelNutrition?.calories === "" || result.product.labelNutrition?.protein === "";
+  status.textContent = result.source === "saved"
+    ? `Loaded from your saved products: ${result.product.brand ? `${result.product.brand} ` : ""}${result.product.name}.`
+    : `Found in Open Food Facts${result.product.name ? `: ${result.product.brand ? `${result.product.brand} ` : ""}${result.product.name}` : ""}.${missingNutrition ? " Check the packet and complete the missing nutrition fields." : " Check the details against the packet before saving."}`;
   return true;
 }
 
@@ -2010,6 +2259,7 @@ function saveProductFromForm() {
   const brand = document.getElementById("productBrand").value.trim();
   const name = document.getElementById("productName").value.trim();
   const packSize = Number(document.getElementById("productPackSize").value);
+  const unitsPerPack = Number(document.getElementById("productUnitsPerPack").value);
   const packUnit = document.getElementById("productPackUnit").value;
   const packs = Number(document.getElementById("productPacks").value);
   const trackingMode = document.getElementById("productTrackingMode").value;
@@ -2020,7 +2270,7 @@ function saveProductFromForm() {
   const labelNutrition = macroObjectFromProductForm();
   const nutrition = normalisedNutritionFromProductForm();
   const stock = productStockFromForm();
-  if (!name || !(packSize > 0) || !nutrition || !Number.isFinite(packs) || packs < (productFormMode === "edit" ? 0 : 1)) return false;
+  if (!name || !(packSize > 0) || !(unitsPerPack >= 1) || !nutrition || !Number.isFinite(packs) || packs < (productFormMode === "edit" ? 0 : 1)) return false;
 
   let item = state.inventory.find((entry) => entry.id === inventoryId) || null;
   if (!item && barcode) item = findProductInventoryByBarcode(barcode);
@@ -2030,7 +2280,7 @@ function saveProductFromForm() {
   }
 
   const productId = item?.product?.productId || document.getElementById("productLibraryId").value || productKey(barcode, brand, name);
-  const product = { productId, barcode, brand, packSize, packUnit, trackingMode, location, servingSize, labelBasis, labelNutrition, updatedAt: new Date().toISOString() };
+  const product = { productId, barcode, brand, packSize, unitsPerPack, packUnit, trackingMode, location, servingSize, labelBasis, labelNutrition, updatedAt: new Date().toISOString() };
   const newUnit = trackingMode === "packs" ? "pack" : packUnit;
   const addQty = productFormMode === "edit" ? (packs > 0 ? stock.qty : 0) : stock.qty;
 
@@ -2049,14 +2299,14 @@ function saveProductFromForm() {
     item.kind = "product";
     item.product = product;
     item.nutrition = nutrition;
-    item.lowThreshold = newUnit === "pack" ? 1 : (["count", "slice"].includes(newUnit) ? Math.max(1, Math.ceil(packSize / 4)) : Math.max(1, packSize * 0.25));
+    item.lowThreshold = newUnit === "pack" ? 1 : (["count", "slice"].includes(newUnit) ? Math.max(1, Math.ceil((packSize * unitsPerPack) / 4)) : Math.max(1, packSize * unitsPerPack * 0.25));
     item.key = item.key || productKey(barcode, brand, name);
     if (addQty > 0) item.qty += addQty;
   } else {
     if (!(addQty > 0)) { showToast("Add at least one pack for a new product."); return false; }
     item = {
       id: uid(), key: productKey(barcode, brand, name), name, qty: addQty, unit: newUnit, location, expiry, freshness: "auto", approx: false,
-      lowThreshold: newUnit === "pack" ? 1 : (["count", "slice"].includes(newUnit) ? Math.max(1, Math.ceil(packSize / 4)) : Math.max(1, packSize * 0.25)),
+      lowThreshold: newUnit === "pack" ? 1 : (["count", "slice"].includes(newUnit) ? Math.max(1, Math.ceil((packSize * unitsPerPack) / 4)) : Math.max(1, packSize * unitsPerPack * 0.25)),
       staple: false, kind: "product", product, nutrition,
     };
     state.inventory.push(item);
@@ -2073,11 +2323,6 @@ function saveProductFromForm() {
 async function startBarcodeScanner() {
   const dialog = document.getElementById("barcodeScannerDialog");
   const status = document.getElementById("barcodeScannerStatus");
-  if (!("BarcodeDetector" in window)) {
-    status.textContent = "Camera barcode detection is not supported by this browser. Enter the barcode manually instead.";
-    dialog.showModal();
-    return;
-  }
   if (!navigator.mediaDevices?.getUserMedia) {
     status.textContent = "Camera access is unavailable here. Enter the barcode manually instead.";
     dialog.showModal();
@@ -2086,11 +2331,28 @@ async function startBarcodeScanner() {
   try {
     stopBarcodeScanner(false);
     dialog.showModal();
+    const video = document.getElementById("barcodeVideo");
+    if (window.ZXingBrowser?.BrowserMultiFormatReader) {
+      status.textContent = "Point the rear camera at the barcode. Scanning stops automatically when a code is found.";
+      const reader = new window.ZXingBrowser.BrowserMultiFormatReader();
+      barcodeScannerControls = await reader.decodeFromConstraints(
+        { video: { facingMode: { ideal: "environment" }, width: { ideal: 1280 }, height: { ideal: 720 } }, audio: false },
+        video,
+        async (result) => {
+          const barcode = normaliseBarcode(result?.getText?.() || result?.text || "");
+          if (!barcode) return;
+          document.getElementById("productBarcode").value = barcode;
+          stopBarcodeScanner();
+          await lookupAndApplySavedBarcode();
+        },
+      );
+      return;
+    }
+    if (!("BarcodeDetector" in window)) throw new Error("scanner library unavailable");
     const supported = typeof BarcodeDetector.getSupportedFormats === "function" ? await BarcodeDetector.getSupportedFormats() : [];
     const wanted = ["ean_13", "ean_8", "upc_a", "upc_e", "code_128"].filter((format) => !supported.length || supported.includes(format));
     barcodeDetector = new BarcodeDetector(wanted.length ? { formats: wanted } : undefined);
     barcodeScannerStream = await navigator.mediaDevices.getUserMedia({ video: { facingMode: { ideal: "environment" } }, audio: false });
-    const video = document.getElementById("barcodeVideo");
     video.srcObject = barcodeScannerStream;
     await video.play();
     status.textContent = "Point the camera at the barcode. Scanning will stop automatically when a code is found.";
@@ -2118,6 +2380,10 @@ async function startBarcodeScanner() {
 }
 
 function stopBarcodeScanner(closeDialog = true) {
+  if (barcodeScannerControls) {
+    barcodeScannerControls.stop();
+    barcodeScannerControls = null;
+  }
   if (barcodeScannerTimer) clearTimeout(barcodeScannerTimer);
   barcodeScannerTimer = null;
   barcodeDetector = null;
@@ -3195,7 +3461,7 @@ document.getElementById("purchaseForm").addEventListener("submit", (e) => {
   if (savePurchaseFromForm()) document.getElementById("purchaseDialog").close();
 });
 
-["productPackSize", "productPacks", "productPackUnit", "productTrackingMode", "productNutritionBasis", "productServingSize", "productCalories", "productProtein", "productCarbs", "productFat", "productFibre"].forEach((id) => {
+["productUnitsPerPack", "productPackSize", "productPacks", "productPackUnit", "productTrackingMode", "productNutritionBasis", "productServingSize", "productCalories", "productProtein", "productCarbs", "productFat", "productFibre"].forEach((id) => {
   document.getElementById(id).addEventListener("input", syncProductForm);
   document.getElementById(id).addEventListener("change", syncProductForm);
 });
@@ -3286,9 +3552,43 @@ document.getElementById("clearShoppingBtn").addEventListener("click", () => {
 
 // Settings
 document.getElementById("saveTargetsBtn").addEventListener("click", () => {
-  state.goals.calories = Number(document.getElementById("settingsCalories").value) || 1750;
-  state.goals.protein = Number(document.getElementById("settingsProtein").value) || 140;
+  const calories = Number(document.getElementById("settingsCalories").value);
+  const protein = Number(document.getElementById("settingsProtein").value);
+  if (!(calories >= 800 && calories <= 5000) || !(protein >= 20 && protein <= 400)) {
+    showToast("Enter calories from 800–5,000 and protein from 20–400 g.");
+    return;
+  }
+  state.goals.calories = calories;
+  state.goals.protein = protein;
+  state.goals.source = "manual";
+  state.onboardingComplete = true;
   saveState(); renderAll(); showToast("Targets updated.");
+});
+document.getElementById("recalculateTargetsBtn").addEventListener("click", openOnboarding);
+document.getElementById("onboardingDialog").addEventListener("cancel", (e) => {
+  if (!state.onboardingComplete) e.preventDefault();
+  else document.body.classList.remove("onboarding-active");
+});
+document.getElementById("profileGoal").addEventListener("change", syncGoalRateVisibility);
+document.getElementById("estimateTargetsBtn").addEventListener("click", calculateOnboardingEstimate);
+document.getElementById("onboardingForm").addEventListener("submit", (e) => {
+  e.preventDefault();
+  if (!document.getElementById("onboardingForm").reportValidity()) return;
+  const profile = profileFromForm();
+  if (!estimateNutritionTargets(profile) || document.getElementById("onboardingEstimate").hidden) return;
+  const calories = Number(document.getElementById("estimatedCalories").value);
+  const protein = Number(document.getElementById("estimatedProtein").value);
+  if (!(calories >= 800 && calories <= 5000) || !(protein >= 20 && protein <= 400)) return;
+  state.profile = profile;
+  state.goals = { calories, protein, source: "estimated" };
+  state.onboardingComplete = true;
+  saveState();
+  closeOnboarding();
+  renderAll();
+  showToast("Your estimated targets are ready. Add food to your kitchen next.");
+});
+document.getElementById("loadDemoFromOnboardingBtn").addEventListener("click", () => {
+  if (confirm("Load the optional demo kitchen and demo targets? This is only sample data.")) loadExplicitDemoData();
 });
 [
   ["prefAirFryer", "airFryer"], ["prefMicrowave", "microwave"], ["prefHobException", "hobException"],
@@ -3323,9 +3623,8 @@ document.getElementById("importInput").addEventListener("change", async (e) => {
 });
 
 document.getElementById("resetDemoBtn").addEventListener("click", () => {
-  if (!confirm("Reset all data back to the v1.2 personal test inventory, including pantry staples?")) return;
-  state = migrateState(structuredClone(defaultState));
-  saveState(); renderAll(); showToast("Demo data reset.");
+  if (!confirm("Replace your current browser data with the optional demo kitchen? Export a backup first if you want to keep your current data.")) return;
+  loadExplicitDemoData();
 });
 
 renderAll();
