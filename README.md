@@ -1,6 +1,29 @@
-# Pantry Meal Planner v1.4
+# Pantry Meal Planner v1.4.3
 
-Pantry Meal Planner is a local-first kitchen, nutrition and meal-planning app. v1.4 keeps the stable v1.3.3 features and adds better phone navigation, mobile kitchen cards, flexible body measurements and more varied pantry-built meals.
+Pantry Meal Planner is a local-first kitchen, nutrition and meal-planning app. v1.4.3 is the friend-testing release candidate, with clearer personalised target wording, unmistakable fictional demo targets and the appearance themes introduced in v1.4.2.
+
+
+## New in v1.4.3
+
+- Onboarding now labels calorie and protein results as **estimated starting targets** rather than presenting them as exact requirements.
+- The explanatory copy now states that actual energy needs can be higher or lower and that targets can be changed at any time.
+- Demo targets are now a deliberately fictional **2,000 kcal / 120 g protein** example instead of the previous 1,750 / 140 values that could be mistaken for a personal recommendation.
+- A visible **Demo mode** banner appears whenever demo data is active and explains that the pantry and nutrition targets are examples.
+- Internal saved-state version metadata is aligned to v1.4.3.
+
+## New in v1.4.2
+
+- **Targets & settings → Appearance** now offers three preset themes: Plum & cream, Sage green and Dark.
+- The selected theme is stored locally in the same browser as the rest of the user's preferences.
+- Themes use fixed, tested colour palettes rather than arbitrary user CSS, avoiding script/style injection and reducing accessibility problems caused by unreadable colour combinations.
+- The browser theme colour updates with the selected palette.
+
+## New in v1.4.1
+
+- Adds a clear **Data & privacy** section in Settings explaining that this testing build uses browser-local storage and has no account/cloud sync yet.
+- Adds **Delete local data & start fresh** so a tester can return the app to a completely empty first-run state, including after trying demo data.
+- The reset removes profile, targets, kitchen, meal history, recipes, shopping list and saved products from the current browser after confirmation.
+- Keeps the same local-storage key so existing v1.4 data migrates rather than being erased during the update.
 
 v1.3.1 fixes first-run initialization so unset calorie/protein targets render as zero before the onboarding dialog opens, rather than stopping the app with a formatting error.
 

@@ -994,3 +994,170 @@ dialog {
   .dialog-card { padding: 16px; }
   .two-col, .three-col, .barcode-row { grid-template-columns: 1fr; }
 }
+
+
+/* v1.4.1 — friend-test data controls */
+.btn-danger {
+  background: var(--danger);
+  border-color: var(--danger);
+  color: white;
+}
+.btn-danger:hover { filter: brightness(.96); }
+.data-privacy-card {
+  border-color: #e4c7cb;
+  background: color-mix(in srgb, var(--surface) 94%, var(--danger-bg));
+}
+.data-privacy-card p { line-height: 1.5; }
+
+
+/* v1.4.2 — selectable colour themes */
+.appearance-card label { display: grid; gap: 6px; margin: 12px 0; }
+.theme-preview {
+  display: grid;
+  grid-template-columns: repeat(4, 34px);
+  gap: 7px;
+  margin: 10px 0 4px;
+}
+.theme-preview span {
+  width: 34px;
+  height: 34px;
+  border-radius: 50%;
+  border: 1px solid var(--line);
+}
+.theme-preview-default span:nth-child(1) { background: #5b2b55; }
+.theme-preview-default span:nth-child(2) { background: #d36c52; }
+.theme-preview-default span:nth-child(3) { background: #f7e1d7; }
+.theme-preview-default span:nth-child(4) { background: #fff8f2; }
+.theme-preview-sage span:nth-child(1) { background: #315f55; }
+.theme-preview-sage span:nth-child(2) { background: #8eaa8b; }
+.theme-preview-sage span:nth-child(3) { background: #e1eadf; }
+.theme-preview-sage span:nth-child(4) { background: #f7f4ec; }
+.theme-preview-dark span:nth-child(1) { background: #b98ab5; }
+.theme-preview-dark span:nth-child(2) { background: #d18a78; }
+.theme-preview-dark span:nth-child(3) { background: #353038; }
+.theme-preview-dark span:nth-child(4) { background: #171519; }
+
+html[data-theme="sage"] {
+  --bg: #f7f4ec;
+  --surface: #fffdf8;
+  --ink: #26332f;
+  --muted: #68766f;
+  --brand: #315f55;
+  --brand-2: #b56e55;
+  --accent: #e1eadf;
+  --line: #d8dfd5;
+  --warn: #8a610f;
+  --warn-bg: #fff0c9;
+  --danger: #9c4850;
+  --danger-bg: #fbeaec;
+  --good: #356f5c;
+  --good-bg: #e0f0e9;
+  --gold: #d3aa4d;
+  --shadow: 0 14px 35px rgba(49, 95, 85, .10);
+}
+html[data-theme="sage"] .app-header {
+  background: linear-gradient(135deg, #214c43 0%, #3f7567 55%, #819d7d 100%);
+}
+html[data-theme="sage"] .smart-planner-card {
+  background: linear-gradient(135deg, #fffdf7 0%, #edf3ea 100%);
+  border-color: #ccd9ca;
+}
+html[data-theme="sage"] .smart-reason,
+html[data-theme="sage"] .active-timer-chip,
+html[data-theme="sage"] .substitution-change { background: #edf3ea; border-color: #ccd9ca; }
+html[data-theme="sage"] .data-privacy-card { border-color: #ddc9c9; }
+
+html[data-theme="dark"] {
+  color-scheme: dark;
+  --bg: #171519;
+  --surface: #242127;
+  --ink: #f4eef2;
+  --muted: #b9adb5;
+  --brand: #b98ab5;
+  --brand-2: #d18a78;
+  --accent: #3a3038;
+  --line: #4b434a;
+  --warn: #efc66e;
+  --warn-bg: #3c311b;
+  --danger: #f0a6ad;
+  --danger-bg: #40252b;
+  --good: #83cbb9;
+  --good-bg: #1d3731;
+  --gold: #dfbb68;
+  --shadow: 0 14px 35px rgba(0, 0, 0, .28);
+}
+html[data-theme="dark"] body { background: var(--bg); color: var(--ink); }
+html[data-theme="dark"] .app-header {
+  background: linear-gradient(135deg, #18161b 0%, #30262f 55%, #493038 100%);
+}
+html[data-theme="dark"] .summary-card,
+html[data-theme="dark"] .meal-card,
+html[data-theme="dark"] .settings-card,
+html[data-theme="dark"] .shopping-item,
+html[data-theme="dark"] .table-wrap,
+html[data-theme="dark"] .empty-state,
+html[data-theme="dark"] .today-card,
+html[data-theme="dark"] .my-recipe-card,
+html[data-theme="dark"] .smart-recommendation-card,
+html[data-theme="dark"] .cooking-step-card,
+html[data-theme="dark"] .mobile-more-link {
+  background: var(--surface);
+  color: var(--ink);
+}
+html[data-theme="dark"] .data-table th { background: #302a31; }
+html[data-theme="dark"] .data-table tr.inventory-row { background: var(--surface); }
+html[data-theme="dark"] select,
+html[data-theme="dark"] input[type="search"],
+html[data-theme="dark"] input[type="number"],
+html[data-theme="dark"] input[type="text"],
+html[data-theme="dark"] input[type="date"],
+html[data-theme="dark"] input[type="email"],
+html[data-theme="dark"] textarea {
+  background: #1e1b20;
+  color: var(--ink);
+  border-color: var(--line);
+}
+html[data-theme="dark"] .dialog-head,
+html[data-theme="dark"] .dialog-card { background: var(--surface); color: var(--ink); }
+html[data-theme="dark"] .icon-btn,
+html[data-theme="dark"] .row-actions button,
+html[data-theme="dark"] .qty-controls button,
+html[data-theme="dark"] .step-btn { background: #302a31; color: var(--ink); border-color: var(--line); }
+html[data-theme="dark"] .match-ring::after { background: var(--surface); }
+html[data-theme="dark"] .smart-planner-card {
+  background: linear-gradient(135deg, #242127 0%, #302831 100%);
+  border-color: var(--line);
+}
+html[data-theme="dark"] .recipe-builder-row,
+html[data-theme="dark"] .nutrition-details,
+html[data-theme="dark"] .product-section,
+html[data-theme="dark"] .recipe-nutrition-preview > div { background: #2b272d; border-color: var(--line); }
+html[data-theme="dark"] .purchase-total,
+html[data-theme="dark"] .history-edit-preview,
+html[data-theme="dark"] .parallel-note,
+html[data-theme="dark"] .smart-priority-note,
+html[data-theme="dark"] .live-nutrition,
+html[data-theme="dark"] .substitute-box { background: #3a3022; border-color: #5e4e31; color: #f1d8a4; }
+html[data-theme="dark"] .cook-status { background: var(--danger-bg); border-color: #634047; }
+html[data-theme="dark"] .cook-status.good { background: var(--good-bg); border-color: #31594f; }
+html[data-theme="dark"] .substitution-change,
+html[data-theme="dark"] .smart-reason,
+html[data-theme="dark"] .active-timer-chip { background: #342c35; border-color: #524553; color: #d6acd1; }
+html[data-theme="dark"] .cooking-progress-track { background: #39333a; }
+html[data-theme="dark"] .local-library-note { background: #342c35; }
+html[data-theme="dark"] .data-privacy-card { background: #2d2529; border-color: #5a4148; }
+html[data-theme="dark"] .mobile-nav { background: color-mix(in srgb, var(--surface) 96%, transparent); }
+html[data-theme="dark"] .inventory-toolbar { background: var(--bg); }
+
+/* v1.4.3 — clearer target estimates and unmistakable demo mode */
+.demo-mode-banner {
+  margin: 0 0 14px;
+  padding: 12px 14px;
+  border: 1px solid var(--warn);
+  border-radius: 13px;
+  background: var(--warn-bg);
+  color: var(--ink);
+  line-height: 1.45;
+  font-size: 14px;
+}
+.demo-mode-banner strong { color: var(--warn); }

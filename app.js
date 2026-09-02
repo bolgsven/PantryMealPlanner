@@ -21,7 +21,7 @@ const historyLocalDate = (value) => {
 const uid = () => (crypto.randomUUID ? crypto.randomUUID() : `${Date.now()}-${Math.random()}`);
 
 const demoState = {
-  goals: { calories: 1750, protein: 140 },
+  goals: { calories: 2000, protein: 120 },
   daily: { date: todayISO(), calories: 0, protein: 0 },
   preferences: {
     airFryer: true,
@@ -38,6 +38,7 @@ const demoState = {
     smartOnlyAvailable: true,
     smartVariation: 0,
     smartRecentSuggestions: [],
+    theme: "default",
   },
   inventory: [
     { id: uid(), key: "frozen-spinach", name: "Frozen spinach", qty: 500, unit: "g", location: "freezer", expiry: "", approx: true, lowThreshold: 150 },
@@ -71,7 +72,7 @@ const demoState = {
 // Production starts empty. Demo data is available only through the explicit
 // "Load demo data" action so a new user's pantry and targets are never Carlos's.
 const defaultState = {
-  version: "1.4",
+  version: "1.4.3",
   onboardingComplete: false,
   profile: null,
   goals: { calories: null, protein: null, source: "unset" },
@@ -435,6 +436,7 @@ function migrateState(parsed) {
   if (typeof parsed.preferences.smartOnlyAvailable !== "boolean") parsed.preferences.smartOnlyAvailable = true;
   parsed.preferences.smartVariation = Number(parsed.preferences.smartVariation) || 0;
   parsed.preferences.smartRecentSuggestions = Array.isArray(parsed.preferences.smartRecentSuggestions) ? parsed.preferences.smartRecentSuggestions.slice(0, 8) : [];
+  if (!["default", "sage", "dark"].includes(parsed.preferences.theme)) parsed.preferences.theme = "default";
   parsed.inventory = Array.isArray(parsed.inventory) ? parsed.inventory : [];
   parsed.inventory.forEach((item) => {
     if (typeof item.staple !== "boolean") item.staple = item.unit === "stock";
@@ -493,7 +495,7 @@ function migrateState(parsed) {
       ingredientDetails: Array.isArray(entry.ingredientDetails) ? entry.ingredientDetails : perServingDeductions.map((x) => ({ ...x, qty: Number(x.qty) * servings })),
     };
   });
-  parsed.version = "1.4";
+  parsed.version = "1.4.3";
   return parsed;
 }
 
@@ -513,6 +515,20 @@ function loadState() {
 
 function saveState() {
   localStorage.setItem(STORAGE_KEY, JSON.stringify(state));
+}
+
+function resetToFreshState() {
+  stopCookingTimerInterval();
+  stopBarcodeScanner(false);
+  activeMealContext = null;
+  cookingModeState = null;
+  localStorage.removeItem(STORAGE_KEY);
+  state = migrateState(structuredClone(defaultState));
+  saveState();
+  document.querySelectorAll("dialog[open]").forEach((dialog) => dialog.close());
+  document.body.classList.remove("onboarding-active");
+  renderAll();
+  showToast("Local Pantry Meal Planner data cleared. Start again with a fresh profile.");
 }
 
 function estimateNutritionTargets(profile) {
@@ -618,7 +634,7 @@ function calculateOnboardingEstimate() {
   document.getElementById("estimatedCalories").value = estimate.calories;
   document.getElementById("estimatedProtein").value = estimate.protein;
   const direction = profile.goal === "maintain" ? "maintenance" : `${profile.goal === "lose" ? "a deficit" : "a surplus"} of about ${Math.abs(estimate.dailyAdjustment)} kcal/day`;
-  document.getElementById("estimateExplanation").textContent = `Mifflin–St Jeor estimate: BMR ${estimate.bmr.toLocaleString()} kcal, maintenance about ${estimate.tdee.toLocaleString()} kcal/day, adjusted to ${direction}. Protein uses ${profile.goal === "maintain" ? "1.4" : "1.6"} g/kg/day.`;
+  document.getElementById("estimateExplanation").textContent = `Estimated starting target using Mifflin–St Jeor: BMR ${estimate.bmr.toLocaleString()} kcal, estimated maintenance about ${estimate.tdee.toLocaleString()} kcal/day, adjusted to ${direction}. Protein uses ${profile.goal === "maintain" ? "1.4" : "1.6"} g/kg/day.`;
   document.getElementById("onboardingEstimate").hidden = false;
   document.getElementById("saveOnboardingBtn").disabled = false;
   return { profile, estimate };
@@ -647,7 +663,7 @@ function loadExplicitDemoData() {
   saveState();
   closeOnboarding();
   renderAll();
-  showToast("Demo kitchen loaded. You can replace it with your own food at any time.");
+  showToast("Demo kitchen loaded with fictional example targets: 2,000 kcal and 120 g protein.");
 }
 
 function normaliseKey(name) {
@@ -2009,7 +2025,22 @@ function remainingProtein() {
   return Math.max(0, (Number(state.goals.protein) || 0) - state.daily.protein);
 }
 
+function applyTheme(theme = "default") {
+  const safeTheme = ["default", "sage", "dark"].includes(theme) ? theme : "default";
+  document.documentElement.dataset.theme = safeTheme;
+  const meta = document.querySelector('meta[name="theme-color"]');
+  const themeColours = { default: "#4a2147", sage: "#214c43", dark: "#18161b" };
+  if (meta) meta.setAttribute("content", themeColours[safeTheme]);
+}
+
+function updateThemePreview(theme = "default") {
+  const preview = document.getElementById("themePreview");
+  if (!preview) return;
+  preview.className = `theme-preview theme-preview-${["default", "sage", "dark"].includes(theme) ? theme : "default"}`;
+}
+
 function renderAll() {
+  applyTheme(state.preferences?.theme || "default");
   // Pantry/history mutations call renderAll. Clear every prior candidate before
   // rebuilding so a deleted, cooked, restocked or reclassified item cannot
   // leave a clickable stale recommendation behind.
@@ -2020,6 +2051,7 @@ function renderAll() {
     saveState();
   }
   renderSummary();
+  renderDemoModeBanner();
   renderSmartPlannerControls();
   renderSmartRecommendation();
   renderMeals();
@@ -2029,6 +2061,12 @@ function renderAll() {
   renderShopping();
   renderSettings();
   if (!state.onboardingComplete) queueMicrotask(openOnboarding);
+}
+
+function renderDemoModeBanner() {
+  const banner = document.getElementById("demoModeBanner");
+  if (!banner) return;
+  banner.hidden = state.goals?.source !== "demo";
 }
 
 function renderSummary() {
@@ -2224,6 +2262,9 @@ function renderSettings() {
   document.getElementById("prefOvenException").checked = state.preferences.ovenException;
   document.getElementById("autoDeduct").checked = state.preferences.autoDeduct;
   document.getElementById("autoLowStock").checked = state.preferences.autoLowStock;
+  const theme = ["default", "sage", "dark"].includes(state.preferences.theme) ? state.preferences.theme : "default";
+  document.getElementById("appearanceTheme").value = theme;
+  updateThemePreview(theme);
 }
 
 
@@ -3782,6 +3823,16 @@ document.getElementById("loadDemoFromOnboardingBtn").addEventListener("click", (
 ].forEach(([id, key]) => document.getElementById(id).addEventListener("change", (e) => {
   state.preferences[key] = e.target.checked; saveState(); renderMeals();
 }));
+document.getElementById("appearanceTheme").addEventListener("change", (e) => {
+  const theme = ["default", "sage", "dark"].includes(e.target.value) ? e.target.value : "default";
+  state.preferences.theme = theme;
+  applyTheme(theme);
+  updateThemePreview(theme);
+  saveState();
+  const label = { default: "Plum & cream", sage: "Sage green", dark: "Dark" }[theme];
+  showToast(`${label} theme selected.`);
+});
+
 document.getElementById("microwaveWatts").addEventListener("change", (e) => {
   state.preferences.microwaveWatts = Number(e.target.value) || 800;
   saveState();
@@ -3811,6 +3862,11 @@ document.getElementById("importInput").addEventListener("change", async (e) => {
 document.getElementById("resetDemoBtn").addEventListener("click", () => {
   if (!confirm("Replace your current browser data with the optional demo kitchen? Export a backup first if you want to keep your current data.")) return;
   loadExplicitDemoData();
+});
+
+document.getElementById("deleteAllDataBtn").addEventListener("click", () => {
+  if (!confirm("Delete all Pantry Meal Planner data saved in this browser and start fresh? This removes your profile, targets, kitchen, meals, recipes, shopping list and saved products. Export a backup first if you may want them later.")) return;
+  resetToFreshState();
 });
 
 renderAll();
