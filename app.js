@@ -36,6 +36,8 @@ const demoState = {
     smartAppetite: "normal",
     smartPriority: "balanced",
     smartOnlyAvailable: true,
+    smartVariation: 0,
+    smartRecentSuggestions: [],
   },
   inventory: [
     { id: uid(), key: "frozen-spinach", name: "Frozen spinach", qty: 500, unit: "g", location: "freezer", expiry: "", approx: true, lowThreshold: 150 },
@@ -69,7 +71,7 @@ const demoState = {
 // Production starts empty. Demo data is available only through the explicit
 // "Load demo data" action so a new user's pantry and targets are never Carlos's.
 const defaultState = {
-  version: "1.3",
+  version: "1.4",
   onboardingComplete: false,
   profile: null,
   goals: { calories: null, protein: null, source: "unset" },
@@ -431,6 +433,8 @@ function migrateState(parsed) {
   if (!["light", "normal", "hungry"].includes(parsed.preferences.smartAppetite)) parsed.preferences.smartAppetite = "normal";
   if (!["balanced", "protein", "use-soon", "quick"].includes(parsed.preferences.smartPriority)) parsed.preferences.smartPriority = "balanced";
   if (typeof parsed.preferences.smartOnlyAvailable !== "boolean") parsed.preferences.smartOnlyAvailable = true;
+  parsed.preferences.smartVariation = Number(parsed.preferences.smartVariation) || 0;
+  parsed.preferences.smartRecentSuggestions = Array.isArray(parsed.preferences.smartRecentSuggestions) ? parsed.preferences.smartRecentSuggestions.slice(0, 8) : [];
   parsed.inventory = Array.isArray(parsed.inventory) ? parsed.inventory : [];
   parsed.inventory.forEach((item) => {
     if (typeof item.staple !== "boolean") item.staple = item.unit === "stock";
@@ -489,7 +493,7 @@ function migrateState(parsed) {
       ingredientDetails: Array.isArray(entry.ingredientDetails) ? entry.ingredientDetails : perServingDeductions.map((x) => ({ ...x, qty: Number(x.qty) * servings })),
     };
   });
-  parsed.version = "1.3.2";
+  parsed.version = "1.4";
   return parsed;
 }
 
@@ -530,11 +534,18 @@ function estimateNutritionTargets(profile) {
 }
 
 function profileFromForm() {
+  const measurementSystem = document.getElementById("profileUnits").value;
+  const imperialHeight = (Number(document.getElementById("profileHeightFeet").value) * 12) + Number(document.getElementById("profileHeightInches").value);
+  const height = measurementSystem === "metric" ? Number(document.getElementById("profileHeight").value) : imperialHeight * 2.54;
+  const ukPounds = (Number(document.getElementById("profileWeightStone").value) * 14) + Number(document.getElementById("profileWeightStonePounds").value);
+  const weightPounds = measurementSystem === "uk" ? ukPounds : Number(document.getElementById("profileWeightPounds").value);
+  const weight = measurementSystem === "metric" ? Number(document.getElementById("profileWeight").value) : weightPounds * 0.45359237;
   return {
     age: Number(document.getElementById("profileAge").value),
     sex: document.getElementById("profileSex").value,
-    height: Number(document.getElementById("profileHeight").value),
-    weight: Number(document.getElementById("profileWeight").value),
+    height: Math.round(height * 100) / 100,
+    weight: Math.round(weight * 100) / 100,
+    measurementSystem,
     activity: document.getElementById("profileActivity").value,
     goal: document.getElementById("profileGoal").value,
     rate: document.getElementById("profileGoal").value === "maintain" ? 0 : Number(document.getElementById("profileRate").value),
@@ -543,14 +554,53 @@ function profileFromForm() {
 
 function populateProfileForm() {
   const profile = state.profile || {};
+  const measurementSystem = ["metric", "uk", "us"].includes(profile.measurementSystem) ? profile.measurementSystem : "metric";
   document.getElementById("profileAge").value = profile.age || "";
   document.getElementById("profileSex").value = profile.sex || "";
   document.getElementById("profileHeight").value = profile.height || "";
   document.getElementById("profileWeight").value = profile.weight || "";
+  document.getElementById("profileUnits").value = measurementSystem;
+  const totalInches = Number(profile.height) > 0 ? Number(profile.height) / 2.54 : 0;
+  document.getElementById("profileHeightFeet").value = totalInches ? Math.floor(totalInches / 12) : "";
+  document.getElementById("profileHeightInches").value = totalInches ? Math.round((totalInches % 12) * 10) / 10 : "";
+  const totalPounds = Number(profile.weight) > 0 ? Number(profile.weight) / 0.45359237 : 0;
+  document.getElementById("profileWeightStone").value = totalPounds ? Math.floor(totalPounds / 14) : "";
+  document.getElementById("profileWeightStonePounds").value = totalPounds ? Math.round((totalPounds % 14) * 100) / 100 : "";
+  document.getElementById("profileWeightPounds").value = totalPounds ? Math.round(totalPounds * 100) / 100 : "";
   document.getElementById("profileActivity").value = profile.activity || "sedentary";
   document.getElementById("profileGoal").value = profile.goal || "lose";
   document.getElementById("profileRate").value = String(profile.rate || 0.5);
+  syncProfileMeasurementVisibility();
   syncGoalRateVisibility();
+  document.getElementById("onboardingEstimate").hidden = true;
+  document.getElementById("saveOnboardingBtn").disabled = true;
+}
+
+function syncProfileMeasurementVisibility() {
+  const system = document.getElementById("profileUnits").value;
+  const metric = system === "metric";
+  const uk = system === "uk";
+  const groups = [
+    ["profileHeightMetricWrap", metric, ["profileHeight"]],
+    ["profileHeightImperialWrap", !metric, ["profileHeightFeet", "profileHeightInches"]],
+    ["profileWeightMetricWrap", metric, ["profileWeight"]],
+    ["profileWeightUKWrap", uk, ["profileWeightStone", "profileWeightStonePounds"]],
+    ["profileWeightUSWrap", system === "us", ["profileWeightPounds"]],
+  ];
+  groups.forEach(([wrapId, visible, inputIds]) => {
+    document.getElementById(wrapId).hidden = !visible;
+    inputIds.forEach((id) => {
+      const input = document.getElementById(id);
+      input.disabled = !visible;
+      input.required = visible;
+    });
+  });
+  const labels = system === "metric"
+    ? [["0.25", "About 0.25 kg per week"], ["0.5", "About 0.5 kg per week"], ["0.75", "About 0.75 kg per week"]]
+    : [["0.25", "About 0.5 lb per week"], ["0.5", "About 1 lb per week"], ["0.75", "About 1.5 lb per week"]];
+  [...document.getElementById("profileRate").options].forEach((option) => {
+    option.textContent = labels.find(([value]) => value === option.value)?.[1] || option.textContent;
+  });
   document.getElementById("onboardingEstimate").hidden = true;
   document.getElementById("saveOnboardingBtn").disabled = true;
 }
@@ -577,6 +627,7 @@ function calculateOnboardingEstimate() {
 function openOnboarding() {
   populateProfileForm();
   document.body.classList.add("onboarding-active");
+  document.getElementById("closeOnboardingBtn").hidden = !state.onboardingComplete;
   const dialog = document.getElementById("onboardingDialog");
   if (!dialog.open) dialog.showModal();
 }
@@ -664,7 +715,7 @@ async function lookupProductByBarcode(barcode) {
     if (Number(data.status) !== 1 || !data.product) return null;
     const p = data.product;
     const nutriments = p.nutriments || {};
-    const valueOrBlank = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) ? Number(value) : "";
+    const valueOrBlank = (value) => value !== null && value !== undefined && value !== "" && Number.isFinite(Number(value)) ? Math.round(Number(value) * 10) / 10 : "";
     const amount = Number(p.product_quantity);
     const amountUnit = String(p.product_quantity_unit || "").toLowerCase();
     const supportedUnit = ["g", "ml"].includes(amountUnit) ? amountUnit : "g";
@@ -1537,12 +1588,105 @@ function buildFlexiblePantryPasta(options) {
   };
 }
 
+function buildFlexiblePantryCombinations(options) {
+  const available = state.inventory.filter((item) => !item.staple && Number(item.qty) > 0 && item.nutrition);
+  const textOf = (item) => `${item.key} ${item.name}`.toLowerCase();
+  const urgency = (item) => ["Use today", "Use soon"].includes(itemStatus(item).label) ? 1 : 0;
+  const candidates = (pattern, units) => available
+    .filter((item) => units.includes(item.unit) && pattern.test(textOf(item)))
+    .sort((a, b) => urgency(b) - urgency(a) || a.name.localeCompare(b.name));
+  const proteins = candidates(/chicken|turkey|beef|pork|salmon|tuna|fish|tofu|egg|cottage.?cheese|lentil|bean|chickpea|yoghurt|yogurt/, ["g", "count", "slice"]);
+  const carbs = candidates(/rice|pasta|spaghetti|penne|fusilli|macaroni|noodle|couscous|potato|bread|toast|wrap|tortilla/, ["g", "count", "slice"]);
+  const vegetables = candidates(/spinach|tomato|passata|pepper|capsicum|broccoli|courgette|zucchini|mushroom|mixed.?veg|lettuce|salad|carrot|onion|sweetcorn|pea/, ["g", "count"]);
+  if (!proteins.length || !carbs.length || !vegetables.length) return [];
+
+  const appetite = { light: 0.78, normal: 1, hungry: 1.25 }[options.appetite] || 1;
+  const quantity = (item, role) => {
+    const text = textOf(item);
+    let desired;
+    if (item.unit === "slice") desired = role === "carb" ? 2 : 2;
+    else if (item.unit === "count") desired = /egg/.test(text) ? 2 : role === "veg" ? 0.5 : 1;
+    else if (role === "protein") desired = /lentil|bean|chickpea|cottage.?cheese|yoghurt|yogurt/.test(text) ? 180 : 160;
+    else if (role === "carb") desired = /potato/.test(text) ? 250 : 70;
+    else desired = /passata|tomato/.test(text) ? 120 : 150;
+    desired *= appetite;
+    if (["slice", "count"].includes(item.unit)) desired = Math.max(0.5, Math.round(desired * 2) / 2);
+    else desired = Math.max(25, Math.round(desired / 5) * 5);
+    return Math.min(Number(item.qty), desired);
+  };
+
+  const proteinStep = (item, qty) => {
+    const text = textOf(item);
+    if (/chicken|turkey/.test(text)) return `Season ${formatQty(qty)} g ${item.name.toLowerCase()} with 1 tsp paprika, 1/2 tsp garlic and 1/4 tsp black pepper. Air-fry at 180°C for 12–18 minutes, turning halfway, until fully cooked with no pink meat.`;
+    if (/beef|pork/.test(text)) return `Cook ${formatQty(qty)} g ${item.name.toLowerCase()} on the hob for 7–10 minutes, stirring and breaking it up if needed, until fully cooked. Add 1 tsp paprika and 1/4 tsp black pepper.`;
+    if (/salmon|fish/.test(text)) return `Season ${formatQty(qty)} g ${item.name.toLowerCase()} with 1/2 tsp garlic and 1/4 tsp black pepper. Cook according to the packet until opaque, piping hot and cooked through.`;
+    if (/tuna|lentil|bean|chickpea/.test(text)) return `Drain ${formatQty(qty)} ${item.unit} ${item.name.toLowerCase()} if packed in liquid, rinse if appropriate, and heat for 2–3 minutes or use cold if the packet says it is ready to eat.`;
+    if (/egg/.test(text)) return `Beat ${formatQty(qty)} egg${Number(qty) === 1 ? "" : "s"} with 1/8 tsp salt and 1/4 tsp black pepper. Cook on the hob over medium heat for 3–5 minutes, stirring, until set.`;
+    return `Measure ${formatQty(qty)} ${item.unit} ${item.name.toLowerCase()} and keep chilled until serving.`;
+  };
+  const carbStep = (item, qty) => {
+    const text = textOf(item);
+    if (/rice|couscous/.test(text)) return `Cook ${formatQty(qty)} g ${item.name.toLowerCase()} according to the packet. For microwave rice, use a large covered bowl and rest for 2 minutes after cooking.`;
+    if (/pasta|spaghetti|penne|fusilli|macaroni|noodle/.test(text)) return `Cook ${formatQty(qty)} g ${item.name.toLowerCase()} for the packet time, normally 9–12 minutes, then drain.`;
+    if (/potato/.test(text)) return `Pierce or cut ${formatQty(qty)} g ${item.name.toLowerCase()} into even pieces. Microwave with 30 ml water for approximately 8–10 minutes at ${state.preferences.microwaveWatts || 800} W, turning or stirring halfway, until tender.`;
+    if (/wrap|tortilla/.test(text)) return `Warm ${formatQty(qty)} ${item.unit} ${item.name.toLowerCase()} for about 20–30 seconds in the microwave, or follow the packet.`;
+    return `Toast ${formatQty(qty)} slice${Number(qty) === 1 ? "" : "s"} of ${item.name.toLowerCase()} for approximately 2–3 minutes.`;
+  };
+  const vegStep = (item, qty) => {
+    const text = textOf(item);
+    if (/lettuce|salad|tomato|onion/.test(text) && !/frozen/.test(text)) return `Wash and prepare ${formatQty(qty)} ${item.unit} ${item.name.toLowerCase()}; keep it fresh for assembly.`;
+    return `Microwave ${formatQty(qty)} ${item.unit} ${item.name.toLowerCase()} with 30 ml water for approximately 4 minutes at ${state.preferences.microwaveWatts || 800} W, stirring halfway, until piping hot.`;
+  };
+
+  const combinations = [];
+  proteins.slice(0, 4).forEach((protein, proteinIndex) => {
+    carbs.slice(0, 4).forEach((carb, carbIndex) => {
+      if (protein.id === carb.id) return;
+      const veg = vegetables[(proteinIndex + carbIndex + Number(state.preferences.smartVariation || 0)) % vegetables.length];
+      if (!veg || [protein.id, carb.id].includes(veg.id)) return;
+      const proteinQty = quantity(protein, "protein");
+      const carbQty = quantity(carb, "carb");
+      const vegQty = quantity(veg, "veg");
+      if (!(proteinQty > 0 && carbQty > 0 && vegQty > 0)) return;
+      const ingredients = [
+        { key: protein.key, name: protein.name, qty: proteinQty, unit: protein.unit },
+        { key: carb.key, name: carb.name, qty: carbQty, unit: carb.unit },
+        { key: veg.key, name: veg.name, qty: vegQty, unit: veg.unit },
+      ];
+      const nutrition = recipeNutritionFromIngredients(ingredients);
+      const carbText = textOf(carb);
+      const style = /bread|toast|wrap|tortilla/.test(carbText) ? "quick plate" : /pasta|spaghetti|penne|fusilli|macaroni|noodle/.test(carbText) ? "pasta bowl" : "pantry bowl";
+      const namePart = (item) => item.name.replace(/frozen|fresh|chopped|breast|fillet|lean/gi, "").trim().toLowerCase();
+      combinations.push({
+        id: `smart-combo-${protein.key}-${carb.key}-${veg.key}`,
+        source: "smart",
+        name: `${capitalise(namePart(protein))}, ${namePart(veg)} & ${namePart(carb)} ${style}`,
+        type: ["lunch", "dinner"].includes(options.resolvedMealType) ? options.resolvedMealType : "lunch",
+        calories: Math.round(nutrition.calories),
+        protein: Math.round(nutrition.protein * 10) / 10,
+        time: /bread|toast|wrap|tortilla/.test(carbText) ? "10 min" : "20 min",
+        methods: /bread|toast/.test(carbText) ? ["Toaster", "Microwave"] : ["Microwave", "Hob — exception"],
+        ingredients,
+        staples: flavourStaples(/lettuce|salad/.test(textOf(veg)) ? "fresh" : "warm"),
+        steps: [proteinStep(protein, proteinQty), carbStep(carb, carbQty), vegStep(veg, vegQty), "Combine the measured ingredients, rest for 1 minute if hot, taste, and add only a small pinch of salt if needed."],
+      });
+    });
+  });
+  return combinations.slice(0, 10);
+}
+
 function refreshSmartRecipes() {
   for (let i = recipes.length - 1; i >= 0; i -= 1) {
     if (recipes[i].source === "smart" || smartRecipeIds.has(recipes[i].id)) recipes.splice(i, 1);
   }
   const options = smartPlannerOptions();
-  const generated = [buildFlexiblePantryPasta(options), buildSmartGoalBowl(options), buildSmartQuickPlate(options), buildSmartBreakfastFit(options)].filter(Boolean);
+  const generated = [
+    ...buildFlexiblePantryCombinations(options),
+    buildFlexiblePantryPasta(options),
+    buildSmartGoalBowl(options),
+    buildSmartQuickPlate(options),
+    buildSmartBreakfastFit(options),
+  ].filter(Boolean);
   recipes.push(...generated);
 }
 
@@ -1584,12 +1728,17 @@ function appetiteAmountOverrides(recipe, options) {
   return amounts;
 }
 
-function activeHistoryToday() {
-  return state.history.filter((entry) => historyLocalDate(entry.date) === todayISO() && entry.status !== "undone");
+function activeRecentHistory() {
+  const cutoff = new Date();
+  cutoff.setDate(cutoff.getDate() - 7);
+  return state.history.filter((entry) => {
+    const date = new Date(entry.date);
+    return entry.status !== "undone" && !Number.isNaN(date.getTime()) && date >= cutoff;
+  });
 }
 
 function repetitionPenalty(recipe, ingredients, urgencyBoost = 0) {
-  const recent = activeHistoryToday();
+  const recent = activeRecentHistory();
   if (!recent.length) return 0;
   const keys = new Set((ingredients || []).map((x) => x.key));
   let penalty = 0;
@@ -1604,6 +1753,13 @@ function repetitionPenalty(recipe, ingredients, urgencyBoost = 0) {
     }
   });
   return Math.max(0, penalty - urgencyBoost * 6);
+}
+
+function variationBonus(recipe) {
+  const seed = `${recipe.id}:${Number(state.preferences.smartVariation) || 0}`;
+  let hash = 0;
+  for (let i = 0; i < seed.length; i += 1) hash = ((hash << 5) - hash + seed.charCodeAt(i)) | 0;
+  return Math.abs(hash % 15);
 }
 
 function appetiteFitBonus(calories, options) {
@@ -1641,6 +1797,8 @@ function recommendationCandidate(recipe, options) {
   if (options.priority === "quick") score += Math.max(0, 24 - mins * 1.5);
   if (options.onlyAvailable && !availability.complete) score -= 120;
   score -= repetitionPenalty(recipe, resolved.ingredients, availability.expiringBoost);
+  score += variationBonus(recipe);
+  if ((state.preferences.smartRecentSuggestions || []).includes(recipe.id)) score -= 24;
   return { recipe, resolved, amounts, availability, score, mins };
 }
 
@@ -1674,6 +1832,9 @@ function smartRecommendationList() {
       return true;
     })
     .sort((a, b) => b.score - a.score);
+  const recentlyShown = new Set(state.preferences.smartRecentSuggestions || []);
+  const freshIndex = list.findIndex((candidate) => !recentlyShown.has(candidate.recipe.id));
+  if (freshIndex > 0) list.unshift(...list.splice(freshIndex, 1));
   smartRecommendationCache = list;
   return list;
 }
@@ -1979,6 +2140,10 @@ function renderInventory() {
   const loc = document.getElementById("locationFilter").value;
   const type = document.getElementById("inventoryTypeFilter").value;
   const tbody = document.getElementById("inventoryTableBody");
+  const stocked = state.inventory.filter((item) => Number(item.qty) > 0).length;
+  const urgent = state.inventory.filter((item) => Number(item.qty) > 0 && ["Use today", "Use soon"].includes(itemStatus(item).label)).length;
+  const out = state.inventory.filter((item) => Number(item.qty) <= 0).length;
+  document.getElementById("inventoryQuickStatus").innerHTML = `<span><strong>${stocked}</strong> in stock</span><span><strong>${urgent}</strong> use soon</span><span><strong>${out}</strong> out</span>`;
   const matchesType = (item) => {
     if (type === "all") return true;
     if (type === "staples") return Boolean(item.staple);
@@ -2000,7 +2165,7 @@ function renderInventory() {
       return (ad ?? 9999) - (bd ?? 9999) || a.name.localeCompare(b.name);
     });
   if (!items.length) {
-    tbody.innerHTML = `<tr><td colspan="6"><div class="empty-state">No ingredients found.</div></td></tr>`;
+    tbody.innerHTML = `<tr class="inventory-empty-row"><td colspan="6"><div class="empty-state">No ingredients found.</div></td></tr>`;
     return;
   }
   tbody.innerHTML = items.map((item) => {
@@ -2020,13 +2185,13 @@ function renderInventory() {
     const editButton = isProduct ? `<button data-edit-product="${item.id}">Edit product</button>` : `<button data-edit="${item.id}">Edit</button>`;
     const restockButton = item.staple ? "" : `<button data-restock="${item.id}">Restock</button>`;
     return `
-      <tr>
-        <td><strong>${escapeHTML(item.name)}</strong>${identity}${approxLine}${nutritionLine}</td>
-        <td>${amountControl}</td>
-        <td>${capitalise(item.location)}</td>
-        <td>${item.freshness === "today" ? "Use today" : item.freshness === "soon" ? "Use soon" : item.freshness === "fresh" ? "Fresh" : (item.expiry || "—")}</td>
-        <td><span class="status-pill ${status.cls}">${status.label}</span></td>
-        <td><div class="row-actions">${restockButton}${editButton}<button data-delete="${item.id}">Delete</button></div></td>
+      <tr class="inventory-row">
+        <td class="inventory-name"><strong>${escapeHTML(item.name)}</strong>${identity}${approxLine}${nutritionLine}</td>
+        <td class="inventory-amount" data-label="Amount">${amountControl}</td>
+        <td class="inventory-location" data-label="Stored">${capitalise(item.location)}</td>
+        <td class="inventory-date" data-label="Use by">${item.freshness === "today" ? "Use today" : item.freshness === "soon" ? "Use soon" : item.freshness === "fresh" ? "Fresh" : (item.expiry || "—")}</td>
+        <td class="inventory-status"><span class="status-pill ${status.cls}">${status.label}</span></td>
+        <td class="inventory-actions"><div class="row-actions">${restockButton}${editButton}<button data-delete="${item.id}">Delete</button></div></td>
       </tr>`;
   }).join("");
 }
@@ -2178,11 +2343,12 @@ function applyProductTemplate(product) {
   document.getElementById("productServingSize").value = Number(product.servingSize) || 100;
   document.getElementById("productNutritionBasis").value = product.labelBasis || "per100";
   const label = product.labelNutrition || {};
-  document.getElementById("productCalories").value = label.calories ?? "";
-  document.getElementById("productProtein").value = label.protein ?? "";
-  document.getElementById("productCarbs").value = label.carbs ?? "";
-  document.getElementById("productFat").value = label.fat ?? "";
-  document.getElementById("productFibre").value = label.fibre ?? "";
+  const displayValue = (value) => value === null || value === undefined || value === "" || !Number.isFinite(Number(value)) ? "" : Math.round(Number(value) * 10) / 10;
+  document.getElementById("productCalories").value = displayValue(label.calories);
+  document.getElementById("productProtein").value = displayValue(label.protein);
+  document.getElementById("productCarbs").value = displayValue(label.carbs);
+  document.getElementById("productFat").value = displayValue(label.fat);
+  document.getElementById("productFibre").value = displayValue(label.fibre);
   syncProductForm();
 }
 
@@ -3211,11 +3377,20 @@ function saveCurrentMealToMyRecipes() {
 }
 
 // Tabs
-document.querySelectorAll(".tab").forEach((btn) => btn.addEventListener("click", () => {
-  document.querySelectorAll(".tab").forEach((x) => x.classList.remove("active"));
+function activateTab(tabId) {
+  document.querySelectorAll(".tab, .mobile-tab").forEach((x) => x.classList.remove("active"));
   document.querySelectorAll(".tab-panel").forEach((x) => x.classList.remove("active"));
-  btn.classList.add("active");
-  document.getElementById(btn.dataset.tab).classList.add("active");
+  document.querySelectorAll(`[data-tab="${CSS.escape(tabId)}"]`).forEach((x) => x.classList.add("active"));
+  document.getElementById(tabId)?.classList.add("active");
+  if (["my-recipes", "settings"].includes(tabId)) document.getElementById("mobileMoreBtn")?.classList.add("active");
+  if (window.matchMedia("(max-width: 780px)").matches) window.scrollTo({ top: 0, behavior: "smooth" });
+}
+document.querySelectorAll(".tab, .mobile-tab[data-tab]").forEach((btn) => btn.addEventListener("click", () => activateTab(btn.dataset.tab)));
+document.getElementById("mobileMoreBtn").addEventListener("click", () => document.getElementById("mobileMoreDialog").showModal());
+document.getElementById("closeMobileMoreBtn").addEventListener("click", () => document.getElementById("mobileMoreDialog").close());
+document.querySelectorAll(".mobile-more-link").forEach((btn) => btn.addEventListener("click", () => {
+  document.getElementById("mobileMoreDialog").close();
+  activateTab(btn.dataset.tab);
 }));
 
 // Smart planner
@@ -3230,6 +3405,15 @@ document.querySelectorAll(".tab").forEach((btn) => btn.addEventListener("click",
   });
 });
 document.getElementById("smartRecommendBtn").addEventListener("click", () => { renderSmartRecommendation(); renderMeals(); showToast("Smart recommendations refreshed from your current kitchen and targets."); });
+document.getElementById("differentIdeasBtn").addEventListener("click", () => {
+  const shown = smartRecommendationCache.slice(0, 3).map((candidate) => candidate.recipe.id);
+  state.preferences.smartRecentSuggestions = [...shown, ...(state.preferences.smartRecentSuggestions || [])].filter((id, index, list) => list.indexOf(id) === index).slice(0, 6);
+  state.preferences.smartVariation = (Number(state.preferences.smartVariation) || 0) + 1;
+  saveState();
+  renderSmartRecommendation();
+  renderMeals();
+  showToast("Showing different ideas from your current kitchen.");
+});
 document.getElementById("smartRecommendation").addEventListener("click", (e) => {
   const view = e.target.closest("[data-smart-rank]");
   if (view) openSmartRecommendation(view.dataset.smartRank);
@@ -3565,11 +3749,13 @@ document.getElementById("saveTargetsBtn").addEventListener("click", () => {
   saveState(); renderAll(); showToast("Targets updated.");
 });
 document.getElementById("recalculateTargetsBtn").addEventListener("click", openOnboarding);
+document.getElementById("closeOnboardingBtn").addEventListener("click", closeOnboarding);
 document.getElementById("onboardingDialog").addEventListener("cancel", (e) => {
   if (!state.onboardingComplete) e.preventDefault();
   else document.body.classList.remove("onboarding-active");
 });
 document.getElementById("profileGoal").addEventListener("change", syncGoalRateVisibility);
+document.getElementById("profileUnits").addEventListener("change", syncProfileMeasurementVisibility);
 document.getElementById("estimateTargetsBtn").addEventListener("click", calculateOnboardingEstimate);
 document.getElementById("onboardingForm").addEventListener("submit", (e) => {
   e.preventDefault();

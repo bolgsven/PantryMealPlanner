@@ -1,10 +1,21 @@
-# Pantry Meal Planner v1.3.2
+# Pantry Meal Planner v1.4
 
-Pantry Meal Planner is a local-first kitchen, nutrition and meal-planning app. v1.3 keeps the stable v1.2.1 features and adds safe first-run setup, pantry-driven recommendation refresh, cross-browser barcode scanning, external product lookup and clearer multipacks.
+Pantry Meal Planner is a local-first kitchen, nutrition and meal-planning app. v1.4 keeps the stable v1.3.3 features and adds better phone navigation, mobile kitchen cards, flexible body measurements and more varied pantry-built meals.
 
 v1.3.1 fixes first-run initialization so unset calorie/protein targets render as zero before the onboarding dialog opens, rather than stopping the app with a formatting error.
 
 v1.3.2 allows scale weights with two decimal places during onboarding (for example, 87.45 kg).
+
+v1.3.3 hides the serving-size field when a product's nutrition is already given per 100 g, per 100 ml or per whole pack. It remains visible only for per-serving labels.
+
+## New in v1.4
+
+- Phone navigation stays fixed at the bottom, with direct access to Meals, Today, My Kitchen and Shopping. Recipes and Settings are under More.
+- My Kitchen changes from a wide sideways-scrolling table into phone-friendly cards. Stock status appears at the top of every card, with an at-a-glance stock summary above the list.
+- Onboarding supports Metric (kg/cm), UK (stones, pounds, feet and inches) and US (pounds, feet and inches). Values are converted internally to kg/cm before the Mifflin–St Jeor calculation.
+- The pantry meal builder creates more combinations from available proteins, carbohydrates and vegetables.
+- Different ideas rotates away from the current recommendations, while meals eaten during the previous seven days receive a repetition penalty.
+- External nutrition values are rounded to a readable decimal before filling the product form, preventing database precision such as 125.833333 from blocking Save.
 
 ## New in v1.3
 
